@@ -36,8 +36,19 @@
 
 ## Playing IPTV & Network Streams
 1. Launch **Dobar** and click **Stream URL** on the Home Hub — or press **`Ctrl+U`** from anywhere (or open **`⋮` → Open Stream URL…**).
-2. Paste any IPTV channel or stream link (e.g. `https://.../channel.m3u8`, `http://.../playlist.m3u`, `rtsp://...`) and click **Play Stream** (or drag and drop a local `.m3u`/`.m3u8` playlist file directly onto the window).
-3. Dobar buffers the stream with automatic reconnect and displays embedded subtitles automatically (**On** by default). Press **`V`** or click the **`CC`** icon on the controls bar anytime to toggle subtitles on/off.
+2. Paste any IPTV playlist, internet radio, or stream link and click **Play Stream** (or drag and drop a local `.m3u` / `.m3u8` / `.pls` / `.xspf` file directly onto the window).
+3. Multi-channel IPTV playlists open a searchable, category-filterable **IPTV Channel Guide** with clickable channel thumbnails; single adaptive HLS streams automatically select the highest quality.
+4. Dobar retries stalled streams up to **5 times** before reporting a classified error, and displays embedded subtitles (**On** by default) without ever letting missing subtitles block playback. Press **`V`** or click **`CC`** to toggle subtitles.
+
+### Supported Streaming Protocols & Formats
+
+| Category | Protocols & Formats | Status |
+| :--- | :--- | :---: |
+| **IPTV & Adaptive Video** | `.m3u`, `.m3u8` (HLS + multi-channel `tvg-logo` guide), `.mpd` (MPEG-DASH over `http://` / `https://`) | Supported |
+| **Internet Radio** | `.pls`, `.xspf`, `.m3u`, `.aac`, `.mp3`, `.opus` (local & remote) | Supported |
+| **Live & Multicast Streams** | `rtsp://`, `rtsps://`, `rtmp://`, `mms://`, `srt://`, `rtp://`, `udp://@239.x.x.x:port` | Supported |
+| **Progressive HTTP(S) Media** | Direct `.mp4`, `.mkv`, `.webm`, `.mp3`, `.flac`, `.ogg` links (cloud drives / self-hosted servers) | Supported |
+| **Untrusted LAN Shares** | `smb://`, `dav://`, `sftp://`, UNC `\\server\share` | Blocked by design (security) |
 
 ## Get & Install
 

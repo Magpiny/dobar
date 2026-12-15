@@ -120,7 +120,11 @@ jobs:
           version: '6.8.2'
           modules: 'qtmultimedia'
       - name: Install SQLite3 & TagLib via vcpkg
-        run: vcpkg install sqlite3:x64-windows taglib:x64-windows
+        shell: pwsh
+        run: |
+          $vcpkgRoot = if ($env:VCPKG_INSTALLATION_ROOT) { $env:VCPKG_INSTALLATION_ROOT } else { $env:VCPKG_ROOT }
+          & "$vcpkgRoot\vcpkg.exe" install sqlite3:x64-windows taglib:x64-windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Download prebuilt libmpv-2.dll & generate MSVC import library
         shell: pwsh
         run: |
@@ -148,18 +152,23 @@ jobs:
       - name: Configure, Build & Test
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $vcpkgRoot = if ($env:VCPKG_INSTALLATION_ROOT) { $env:VCPKG_INSTALLATION_ROOT } else { $env:VCPKG_ROOT }
           $mpvRoot = (Resolve-Path mpv-win).Path
           cmake -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release `
-            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DCMAKE_TOOLCHAIN_FILE="$vcpkgRoot/scripts/buildsystems/vcpkg.cmake" `
             -DDOBAR_ENABLE_MPV=ON `
             -DMPV_INCLUDE_DIR="$mpvRoot/include" `
             -DMPV_LIBRARY="$mpvRoot/mpv.lib" `
             -DMPV_DLL_PATH="$mpvRoot/libmpv-2.dll" `
             -DBUILD_TESTING=ON
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build-win
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item "$mpvRoot/libmpv-2.dll" build-win/tests/ -Force
           $env:PATH = "$mpvRoot;$env:PATH"
           ctest --test-dir build-win --output-on-failure
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Deploy Qt6 Runtime & Build Portable ZIP, NSIS EXE & WiX MSI
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         shell: pwsh
@@ -193,7 +202,7 @@ jobs:
   # 5. macOS (Apple Silicon -> .app & .dmg via macdeployqt)
   # ===========================================================================
   macos-ci:
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

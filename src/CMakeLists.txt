@@ -69,7 +69,7 @@ target_link_libraries(dobar_core
         Qt6::QuickControls2
         Qt6::Multimedia
         Qt6::Sql
-        SQLite3::SQLite3
+        ${DOBAR_SQLITE3_TARGET}
         dobar_compiler_flags
 )
 
