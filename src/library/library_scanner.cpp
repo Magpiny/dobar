@@ -25,8 +25,11 @@
 #include <taglib/audioproperties.h>
 #include <taglib/fileref.h>
 #include <taglib/tag.h>
+#include <taglib/taglib.h>
 #include <taglib/tpropertymap.h>
+#if TAGLIB_MAJOR_VERSION >= 2
 #include <taglib/tvariant.h>
+#endif
 
 namespace dobar::library {
 

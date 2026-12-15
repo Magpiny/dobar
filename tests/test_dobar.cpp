@@ -87,10 +87,13 @@ private Q_SLOTS:
     void test_play_queue_and_m3u8_roundtrip() {
         using namespace dobar::media;
 
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
         PlayQueueModel queue;
         std::vector<QueueItem> items {
-            QueueItem {.url = QUrl::fromLocalFile(QStringLiteral("/tmp/01.flac")), .title = QStringLiteral("One"), .artist = QStringLiteral("Artist A"), .album = {}, .group_title = {}, .cover_art_url = {}, .duration_ms = 180000, .kind = dobar::core::MediaKind::AUDIO},
-            QueueItem {.url = QUrl::fromLocalFile(QStringLiteral("/tmp/02.flac")), .title = QStringLiteral("Two"), .artist = QStringLiteral("Artist A"), .album = {}, .group_title = {}, .cover_art_url = {}, .duration_ms = 200000, .kind = dobar::core::MediaKind::AUDIO},
+            QueueItem {.url = QUrl::fromLocalFile(dir.filePath(QStringLiteral("01.flac"))), .title = QStringLiteral("One"), .artist = QStringLiteral("Artist A"), .album = {}, .group_title = {}, .cover_art_url = {}, .duration_ms = 180000, .kind = dobar::core::MediaKind::AUDIO},
+            QueueItem {.url = QUrl::fromLocalFile(dir.filePath(QStringLiteral("02.flac"))), .title = QStringLiteral("Two"), .artist = QStringLiteral("Artist A"), .album = {}, .group_title = {}, .cover_art_url = {}, .duration_ms = 200000, .kind = dobar::core::MediaKind::AUDIO},
         };
         queue.SetItems(items, 0);
         QCOMPARE(queue.Count(), 2);
@@ -103,8 +106,6 @@ private Q_SLOTS:
         QVERIFY(queue.AdvanceNext(true));
         QCOMPARE(queue.CurrentIndex(), 0);
 
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
         const QString m3u = dir.filePath(QStringLiteral("test.m3u8"));
         const auto saved = PlaylistIo::SaveM3u8(m3u, queue.Items());
         QVERIFY(saved.has_value());

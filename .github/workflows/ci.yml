@@ -166,17 +166,28 @@ jobs:
           cmake --build build-win
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item "$mpvRoot/libmpv-2.dll" build-win/tests/ -Force
-          $env:PATH = "$mpvRoot;$env:PATH"
-          ctest --test-dir build-win --output-on-failure
+          $vcpkgBin = "$vcpkgRoot\installed\x64-windows\bin"
+          if (Test-Path $vcpkgBin) {
+            Copy-Item "$vcpkgBin\*.dll" build-win/tests/ -Force -ErrorAction SilentlyContinue
+          }
+          $qtBin = if ($env:Qt6_DIR) { "$env:Qt6_DIR\bin" } else { "" }
+          $env:PATH = "$mpvRoot;$vcpkgBin;$qtBin;$env:PATH"
+          ctest --test-dir build-win --output-on-failure -V
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Deploy Qt6 Runtime & Build Portable ZIP, NSIS EXE & WiX MSI
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $vcpkgRoot = if ($env:VCPKG_INSTALLATION_ROOT) { $env:VCPKG_INSTALLATION_ROOT } else { $env:VCPKG_ROOT }
+          $vcpkgBin = "$vcpkgRoot\installed\x64-windows\bin"
           $mpvRoot = (Resolve-Path mpv-win).Path
           New-Item -ItemType Directory -Force -Path dist-win | Out-Null
           Copy-Item build-win/src/dobar.exe dist-win/
           Copy-Item "$mpvRoot/libmpv-2.dll" dist-win/
+          if (Test-Path $vcpkgBin) {
+            Copy-Item "$vcpkgBin\*.dll" dist-win/ -Force -ErrorAction SilentlyContinue
+          }
           windeployqt --release --qmldir src/qml dist-win/dobar.exe
           Compress-Archive -Path dist-win/* -DestinationPath Dobar-windows-x64-portable.zip -Force
           # Bundle deployed Qt6 runtime DLLs/QML plugins into NSIS .exe and WiX .msi installers too
@@ -199,10 +210,10 @@ jobs:
             Dobar-*.msi
 
   # ===========================================================================
-  # 5. macOS (Apple Silicon -> .app & .dmg via macdeployqt)
+  # 5. macOS (.app & .dmg via macdeployqt)
   # ===========================================================================
   macos-ci:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -219,13 +230,13 @@ jobs:
         run: |
           export PATH="$(brew --prefix qt@6)/bin:$PATH"
           macdeployqt build-mac/src/dobar.app -qmldir=src/qml -dmg
-          mv build-mac/src/dobar.dmg Dobar-macos-arm64.dmg
-          ls -lh Dobar-macos-arm64.dmg
+          mv build-mac/src/dobar.dmg Dobar-macos.dmg
+          ls -lh Dobar-macos.dmg
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         with:
-          name: dobar-macos-arm64
-          path: Dobar-macos-arm64.dmg
+          name: dobar-macos
+          path: Dobar-macos.dmg
 
   # ===========================================================================
   # 6. Publish GitHub Release on v* Tags
