@@ -1,0 +1,154 @@
+# /////////////////////////////////////////////////////////////////////////////
+# Name:        CMakeLists.txt
+# Purpose:     Root CMake build configuration for Dobar (100% Pure Qt6 + C++23)
+# Author:      Wanjare S<samuelwanjare@protonmail.com>
+# Created:     2026-12-15
+# Copyright:   (c) 2026 Magpiny. All rights reserved.
+# Licence:     GPL-3.0-or-later
+# /////////////////////////////////////////////////////////////////////////////
+
+cmake_minimum_required(VERSION 3.28)
+
+project(Dobar
+    VERSION 1.0.0
+    DESCRIPTION "Lightweight cross-platform Music Library & Video Player"
+    HOMEPAGE_URL "https://github.com/Magpiny/dobar"
+    LANGUAGES CXX
+)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+
+include(GNUInstallDirs)
+include(CTest)
+include(FeatureSummary)
+
+option(DOBAR_ENABLE_MPV "Enable libmpv primary playback engine when available" ON)
+option(DOBAR_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+
+# Qt6 (100% pure Qt6 — zero KDE Frameworks, zero Qt6::Widgets)
+set(QT_MIN_VERSION "6.8.0")
+set(DOBAR_QT_COMPONENTS
+    Core
+    Gui
+    Network
+    OpenGL
+    Qml
+    Quick
+    QuickControls2
+    Multimedia
+    Sql
+)
+
+if(UNIX AND NOT APPLE)
+    list(APPEND DOBAR_QT_COMPONENTS DBus)
+endif()
+
+if(BUILD_TESTING)
+    list(APPEND DOBAR_QT_COMPONENTS Test)
+endif()
+
+find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS ${DOBAR_QT_COMPONENTS})
+qt_standard_project_setup(REQUIRES ${QT_MIN_VERSION})
+
+# Core native libraries (SQLite3, TagLib, optional libmpv)
+find_package(PkgConfig QUIET)
+find_package(SQLite3 REQUIRED)
+
+if(PkgConfig_FOUND)
+    pkg_check_modules(TAGLIB REQUIRED IMPORTED_TARGET taglib)
+    if(DOBAR_ENABLE_MPV)
+        pkg_check_modules(MPV QUIET IMPORTED_TARGET mpv)
+    endif()
+else()
+    find_package(taglib REQUIRED)
+endif()
+
+# Cross-platform fallback for Windows MSVC / macOS without pkg-config mpv
+if(DOBAR_ENABLE_MPV AND NOT MPV_FOUND)
+    find_path(MPV_INCLUDE_DIR NAMES mpv/client.h)
+    find_library(MPV_LIBRARY NAMES mpv libmpv libmpv-2)
+    if(MPV_INCLUDE_DIR AND MPV_LIBRARY)
+        add_library(PkgConfig::MPV UNKNOWN IMPORTED)
+        set_target_properties(PkgConfig::MPV PROPERTIES
+            IMPORTED_LOCATION "${MPV_LIBRARY}"
+            INTERFACE_INCLUDE_DIRECTORIES "${MPV_INCLUDE_DIR}"
+        )
+        set(MPV_FOUND TRUE)
+        set(MPV_VERSION "custom")
+    endif()
+endif()
+
+if(MPV_FOUND)
+    set(DOBAR_HAS_MPV 1)
+    message(STATUS "Dobar: libmpv ${MPV_VERSION} found — enabling LibMpvEngine primary backend")
+else()
+    set(DOBAR_HAS_MPV 0)
+    message(STATUS "Dobar: libmpv not found — using QtMultimediaEngine backend")
+endif()
+
+set(MPV_DLL_PATH "" CACHE FILEPATH "Optional path to libmpv-2.dll to bundle on Windows")
+if(WIN32 AND MPV_DLL_PATH AND EXISTS "${MPV_DLL_PATH}")
+    install(FILES "${MPV_DLL_PATH}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+endif()
+
+set(DOBAR_WIN_RUNTIME_DIR "" CACHE PATH "Optional windeployqt runtime directory to bundle in CPack installers")
+if(WIN32 AND DOBAR_WIN_RUNTIME_DIR AND EXISTS "${DOBAR_WIN_RUNTIME_DIR}")
+    install(DIRECTORY "${DOBAR_WIN_RUNTIME_DIR}/" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+endif()
+
+# Hardened compiler warnings & sanitizer support
+add_library(dobar_compiler_flags INTERFACE)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(dobar_compiler_flags INTERFACE
+        -Wall
+        -Wextra
+        -Wpedantic
+        -Wshadow
+        -Wnon-virtual-dtor
+        -Woverloaded-virtual
+        -Wformat=2
+    )
+    if(DOBAR_ENABLE_SANITIZERS)
+        target_compile_options(dobar_compiler_flags INTERFACE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(dobar_compiler_flags INTERFACE -fsanitize=address,undefined)
+    endif()
+elseif(MSVC)
+    target_compile_options(dobar_compiler_flags INTERFACE /W4 /permissive- /Zc:__cplusplus)
+endif()
+
+configure_file(config.h.in "${CMAKE_CURRENT_BINARY_DIR}/dobar_config.hpp" @ONLY)
+
+add_subdirectory(src)
+if(UNIX AND NOT APPLE)
+    add_subdirectory(misc)
+endif()
+
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
+
+# Cross-platform packaging via CPack (Windows ZIP / NSIS .exe / WiX .msi)
+set(CPACK_PACKAGE_NAME "Dobar")
+set(CPACK_PACKAGE_VENDOR "Magpiny")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Lightweight cross-platform Music Library and Video Player")
+set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/Magpiny/dobar")
+set(CPACK_PACKAGE_CONTACT "Wanjare Samuel <samuelwanjare@protonmail.com>")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+set(CPACK_PACKAGE_INSTALL_DIRECTORY "Dobar")
+if(WIN32)
+    set(CPACK_GENERATOR "ZIP;NSIS;WIX")
+    set(CPACK_NSIS_DISPLAY_NAME "Dobar Multimedia Player")
+    set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
+    set(CPACK_WIX_UPGRADE_GUID "8F4E2D1A-9C3B-4A7E-B61F-2E8D5C4A9B01")
+    set(CPACK_WIX_PRODUCT_GUID "D2A7C5E8-4B1F-4E9A-8D3C-7A6B5C4D3E2F")
+endif()
+include(CPack)
+
+feature_summary(WHAT ALL FATAL_ON_MISSING_REQUIRED_PACKAGES)

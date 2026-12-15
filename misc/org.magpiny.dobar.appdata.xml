@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component type="desktop-application">
+  <id>org.magpiny.dobar</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Dobar</name>
+  <summary>Lightweight cross-platform music library and video player</summary>
+  <description>
+    <p>
+      Dobar is a fast, free, open-source music library and video player built with pure Qt6 and modern C++23.
+      It automatically adapts between an Elisa-inspired music library interface for audio playback and a
+      distraction-free theater interface for video playback, keeping CPU and memory usage minimal.
+    </p>
+  </description>
+  <launchable type="desktop-id">org.magpiny.dobar.desktop</launchable>
+  <url type="homepage">https://github.com/Magpiny/dobar</url>
+  <url type="bugtracker">https://github.com/Magpiny/dobar/issues</url>
+  <developer id="org.magpiny">
+    <name>Magpiny</name>
+  </developer>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="1.0.0" date="2026-12-15" />
+  </releases>
+</component>

@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Dobar Multimedia Player Logo">
+  <defs>
+    
+    <radialGradient id="bgGlow" cx="50%" cy="42%" r="55%">
+      <stop offset="0%" stop-color="#1D183B" />
+      <stop offset="55%" stop-color="#0F1424" />
+      <stop offset="100%" stop-color="#0B0F19" />
+    </radialGradient>
+
+    
+    <linearGradient id="pillarGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2DE2E6" stop-opacity="0.72" />
+      <stop offset="52%" stop-color="#8B5CF6" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#D946EF" stop-opacity="0.75" />
+    </linearGradient>
+
+    
+    <linearGradient id="dShellGrad" x1="15%" y1="10%" x2="90%" y2="90%">
+      <stop offset="0%" stop-color="#2DE2E6" stop-opacity="0.28" />
+      <stop offset="50%" stop-color="#D946EF" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#FF7B54" stop-opacity="0.48" />
+    </linearGradient>
+
+    
+    <linearGradient id="dRimGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2DE2E6" />
+      <stop offset="50%" stop-color="#D946EF" />
+      <stop offset="100%" stop-color="#FF7B54" />
+    </linearGradient>
+
+    
+    <linearGradient id="ribbonTopGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2DE2E6" stop-opacity="0.55" />
+      <stop offset="48%" stop-color="#D946EF" stop-opacity="0.78" />
+      <stop offset="100%" stop-color="#FF7B54" stop-opacity="0.88" />
+    </linearGradient>
+
+    
+    <linearGradient id="ribbonBottomGrad" x1="10%" y1="90%" x2="95%" y2="15%">
+      <stop offset="0%" stop-color="#D946EF" stop-opacity="0.82" />
+      <stop offset="55%" stop-color="#FF7B54" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="#FFC371" stop-opacity="0.95" />
+    </linearGradient>
+
+    
+    <linearGradient id="waveGrad" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#2DE2E6" />
+      <stop offset="60%" stop-color="#7C83FD" />
+      <stop offset="100%" stop-color="#D946EF" />
+    </linearGradient>
+
+    
+    <linearGradient id="playGrad" x1="0%" y1="15%" x2="100%" y2="85%">
+      <stop offset="0%" stop-color="#D946EF" />
+      <stop offset="55%" stop-color="#FF7B54" />
+      <stop offset="100%" stop-color="#FFD166" />
+    </linearGradient>
+
+    
+    <filter id="softGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="5" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  
+  <g id="background">
+    <rect width="512" height="512" fill="url(#bgGlow)" />
+  </g>
+
+  
+  <g id="emblem-d">
+    
+    <ellipse cx="264" cy="205" rx="124" ry="116" fill="#D946EF" opacity="0.12" filter="url(#softGlow)" />
+
+    
+    <path d="M 164 95
+             L 250 95
+             C 332 95, 368 142, 368 205
+             C 368 268, 332 315, 250 315
+             L 164 315
+             C 155 315, 148 308, 148 299
+             L 148 111
+             C 148 102, 155 95, 164 95 Z
+             M 198 138
+             L 198 272
+             L 246 272
+             C 295 272, 318 244, 318 205
+             C 318 166, 295 138, 246 138 Z" fill="url(#dShellGrad)" fill-rule="evenodd" stroke="url(#dRimGrad)" stroke-width="2.2" />
+
+    
+    <path d="M 192 95
+             L 250 95
+             C 330 95, 368 140, 368 205
+             C 350 174, 326 156, 296 150
+             C 276 140, 245 138, 198 138
+             L 192 138 Z" fill="url(#ribbonTopGrad)" />
+
+    
+    <path d="M 368 205
+             C 368 268, 332 315, 250 315
+             L 192 315
+             L 192 272
+             L 246 272
+             C 294 272, 318 245, 318 205
+             C 318 184, 310 164, 296 150
+             C 334 158, 360 178, 368 205 Z" fill="url(#ribbonBottomGrad)" />
+
+    
+    <path d="M 250 97 C 329 97, 366 143, 366 205 C 366 267, 329 313, 250 313" fill="none" stroke="#FFC4A3" stroke-width="1.8" stroke-opacity="0.8" />
+    <path d="M 318 205 C 318 245, 294 272, 246 272 L 198 272" fill="none" stroke="#FF9E7D" stroke-width="1.5" stroke-opacity="0.65" />
+
+    
+    <rect x="148" y="95" width="50" height="220" rx="14" fill="url(#pillarGrad)" stroke="url(#dRimGrad)" stroke-width="2.2" />
+    <line x1="154" y1="108" x2="154" y2="302" stroke="#80F5F8" stroke-width="1.6" stroke-opacity="0.7" stroke-linecap="round" />
+
+    
+    <g filter="url(#softGlow)">
+      <path d="M 106 205 L 128 205 L 134 192 L 140 219 L 147 175 L 154 237 L 161 153 L 168 257 L 175 161 L 182 246 L 189 179 L 196 229 L 203 194 L 209 214 L 215 205 L 225 205" fill="none" stroke="#2DE2E6" stroke-width="5" stroke-opacity="0.32" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M 106 205 L 128 205 L 134 192 L 140 219 L 147 175 L 154 237 L 161 153 L 168 257 L 175 161 L 182 246 L 189 179 L 196 229 L 203 194 L 209 214 L 215 205 L 225 205" fill="none" stroke="url(#waveGrad)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+
+    
+    <path d="M 229 176 C 221 186, 218 195, 218 205 C 218 215, 221 224, 229 234" fill="none" stroke="#D946EF" stroke-width="1.6" stroke-opacity="0.45" stroke-linecap="round" />
+    <path d="M 222 169 C 212 181, 208 193, 208 205 C 208 217, 212 229, 222 241" fill="none" stroke="#2DE2E6" stroke-width="1.3" stroke-opacity="0.3" stroke-linecap="round" />
+
+    
+    <g filter="url(#softGlow)">
+      <path d="M 237 176
+               C 237 171.5, 242 168.8, 246 171
+               L 291 198.5
+               C 295 201, 295 209, 291 211.5
+               L 246 239
+               C 242 241.2, 237 238.5, 237 234 Z" fill="url(#playGrad)" stroke="#FFE5D9" stroke-width="2" stroke-linejoin="round" />
+      
+      <path d="M 242 179 L 284 205 L 242 205 Z" fill="#FFFFFF" fill-opacity="0.22" />
+    </g>
+  </g>
+
+  
+  <g id="wordmark">
+    <text x="256" y="388" dx="5" text-anchor="middle" font-family="&#39;Exo 2&#39;, &#39;Segoe UI&#39;, Roboto, Arial, sans-serif" font-weight="700" font-size="54" letter-spacing="10" fill="#FFFFFF" filter="url(#softGlow)">DOBAR</text>
+
+    <text x="256" y="424" dx="2.75" text-anchor="middle" font-family="&#39;Inter&#39;, &#39;Segoe UI&#39;, Roboto, Arial, sans-serif" font-weight="500" font-size="16" letter-spacing="5.5" fill="#7CE8EB">MULTIMEDIA PLAYER</text>
+  </g>
+</svg>

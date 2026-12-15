@@ -1,0 +1,220 @@
+name: Dobar Cross-Platform CI & Release
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # ===========================================================================
+  # 1. Linux CI + ASan/UBSan Memory & Stress Tests
+  # ===========================================================================
+  linux-ci-asan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config libsqlite3-dev libtag-dev libmpv-dev \
+            qt6-base-dev qt6-declarative-dev qt6-multimedia-dev qml6-module-qtquick-controls \
+            qml6-module-qtquick-dialogs qml6-module-qtquick-layouts qml6-module-qtmultimedia
+      - name: Configure & Build (ASan + UBSan)
+        run: cmake --preset asan && cmake --build --preset asan -j$(nproc)
+      - name: Run Unit & Stress Tests under ASan/UBSan
+        run: ctest --preset asan --output-on-failure
+
+  # ===========================================================================
+  # 2. Linux AppImage (x86_64)
+  # ===========================================================================
+  linux-appimage:
+    runs-on: ubuntu-24.04
+    needs: [ linux-ci-asan ]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config libsqlite3-dev libtag-dev libmpv-dev \
+            qt6-base-dev qt6-declarative-dev qt6-multimedia-dev qml6-module-qtquick-controls \
+            qml6-module-qtquick-dialogs qml6-module-qtquick-layouts qml6-module-qtmultimedia \
+            fuse libfuse2 patchelf desktop-file-utils
+      - name: Build & Install into AppDir
+        run: |
+          cmake -B build-appimage -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF
+          cmake --build build-appimage -j$(nproc)
+          DESTDIR="$PWD/AppDir" cmake --install build-appimage
+      - name: Package AppImage
+        run: |
+          curl -fSL -o linuxdeploy-x86_64.AppImage https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          curl -fSL -o linuxdeploy-plugin-qt-x86_64.AppImage https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-qt-x86_64.AppImage
+          export QMAKE=/usr/lib/qt6/bin/qmake
+          export QML_SOURCES_PATHS="$PWD/src/qml"
+          export EXTRA_QT_PLUGINS="multimedia;sqldrivers;wayland-shell-integration;platforms"
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          ./linuxdeploy-x86_64.AppImage --appdir AppDir --plugin qt --output appimage \
+            -d AppDir/usr/share/applications/org.magpiny.dobar.desktop \
+            -i AppDir/usr/share/icons/hicolor/256x256/apps/org.magpiny.dobar.png
+          ls -lh *.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dobar-linux-appimage
+          path: "*.AppImage"
+
+  # ===========================================================================
+  # 3. Arch / CachyOS Package (.pkg.tar.zst + PKGBUILD)
+  # ===========================================================================
+  linux-arch-pkg:
+    runs-on: ubuntu-24.04
+    needs: [ linux-ci-asan ]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    container:
+      image: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Arch/CachyOS dependencies & build .pkg.tar.zst
+        run: |
+          pacman -Syu --noconfirm base-devel cmake ninja pkgconf qt6-base qt6-declarative \
+            qt6-multimedia qt6-multimedia-ffmpeg mpv taglib sqlite hicolor-icon-theme
+          useradd -m builder
+          chown -R builder:builder .
+          su builder -c "cd packaging/arch && makepkg -f --noconfirm"
+          cp packaging/arch/dobar-*.pkg.tar.zst .
+          cp packaging/arch/PKGBUILD .
+          ls -lh dobar-*.pkg.tar.zst PKGBUILD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dobar-arch-cachyos
+          path: |
+            dobar-*.pkg.tar.zst
+            PKGBUILD
+
+  # ===========================================================================
+  # 4. Windows x64 (MSVC + Qt6 + libmpv-2.dll -> Portable .zip, NSIS .exe, WiX .msi)
+  # ===========================================================================
+  windows-ci:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Install Qt6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.2'
+          modules: 'qtmultimedia'
+      - name: Install SQLite3 & TagLib via vcpkg
+        run: vcpkg install sqlite3:x64-windows taglib:x64-windows
+      - name: Download prebuilt libmpv-2.dll & generate MSVC import library
+        shell: pwsh
+        run: |
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest"
+          $asset = $release.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-(?!v3).*\.7z$' } | Select-Object -First 1
+          if (-not $asset) {
+            $asset = $release.assets | Where-Object { $_.name -match '^mpv-dev-x86_64.*\.7z$' } | Select-Object -First 1
+          }
+          New-Item -ItemType Directory -Force -Path mpv-win | Out-Null
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile mpv-win/mpv-dev.7z
+          7z x mpv-win/mpv-dev.7z -ompv-win -y | Out-Null
+          Push-Location mpv-win
+          lib /def:mpv.def /name:libmpv-2.dll /out:mpv.lib /machine:x64
+          Pop-Location
+          Get-ChildItem mpv-win
+      - name: Configure, Build & Test
+        shell: pwsh
+        run: |
+          $mpvRoot = (Resolve-Path mpv-win).Path
+          cmake -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DDOBAR_ENABLE_MPV=ON `
+            -DMPV_INCLUDE_DIR="$mpvRoot/include" `
+            -DMPV_LIBRARY="$mpvRoot/mpv.lib" `
+            -DMPV_DLL_PATH="$mpvRoot/libmpv-2.dll" `
+            -DBUILD_TESTING=ON
+          cmake --build build-win
+          Copy-Item "$mpvRoot/libmpv-2.dll" build-win/tests/ -Force
+          $env:PATH = "$mpvRoot;$env:PATH"
+          ctest --test-dir build-win --output-on-failure
+      - name: Deploy Qt6 Runtime & Build Portable ZIP, NSIS EXE & WiX MSI
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          $mpvRoot = (Resolve-Path mpv-win).Path
+          New-Item -ItemType Directory -Force -Path dist-win | Out-Null
+          Copy-Item build-win/src/dobar.exe dist-win/
+          Copy-Item "$mpvRoot/libmpv-2.dll" dist-win/
+          windeployqt --release --qmldir src/qml dist-win/dobar.exe
+          Compress-Archive -Path dist-win/* -DestinationPath Dobar-windows-x64-portable.zip -Force
+          # Bundle deployed Qt6 runtime DLLs/QML plugins into NSIS .exe and WiX .msi installers too
+          $runtimeDir = (Resolve-Path dist-win).Path
+          Remove-Item "$runtimeDir/dobar.exe" -Force
+          cmake -B build-win -DDOBAR_WIN_RUNTIME_DIR="$runtimeDir"
+          Push-Location build-win
+          cpack -G "NSIS;WIX" -C Release
+          Pop-Location
+          Copy-Item build-win/Dobar-*.exe . -ErrorAction SilentlyContinue
+          Copy-Item build-win/Dobar-*.msi . -ErrorAction SilentlyContinue
+          Get-ChildItem Dobar-*
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        with:
+          name: dobar-windows-x64
+          path: |
+            Dobar-windows-x64-portable.zip
+            Dobar-*.exe
+            Dobar-*.msi
+
+  # ===========================================================================
+  # 5. macOS (Apple Silicon -> .app & .dmg via macdeployqt)
+  # ===========================================================================
+  macos-ci:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: brew install ninja qt@6 sqlite taglib mpv pkg-config
+      - name: Configure, Build & Test
+        run: |
+          export CMAKE_PREFIX_PATH="$(brew --prefix qt@6)"
+          cmake -B build-mac -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build-mac -j$(sysctl -n hw.ncpu)
+          ctest --test-dir build-mac --output-on-failure
+      - name: Bundle macOS .dmg via macdeployqt
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        run: |
+          export PATH="$(brew --prefix qt@6)/bin:$PATH"
+          macdeployqt build-mac/src/dobar.app -qmldir=src/qml -dmg
+          mv build-mac/src/dobar.dmg Dobar-macos-arm64.dmg
+          ls -lh Dobar-macos-arm64.dmg
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        with:
+          name: dobar-macos-arm64
+          path: Dobar-macos-arm64.dmg
+
+  # ===========================================================================
+  # 6. Publish GitHub Release on v* Tags
+  # ===========================================================================
+  release:
+    runs-on: ubuntu-24.04
+    needs: [ linux-appimage, linux-arch-pkg, windows-ci, macos-ci ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-artifacts/*
+          generate_release_notes: true

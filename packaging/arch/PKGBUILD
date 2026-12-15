@@ -1,0 +1,38 @@
+# Maintainer: Wanjare Samuel <samuelwanjare@protonmail.com>
+pkgname=dobar
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Lightweight cross-platform Music Library & Video Player (Pure Qt6 + C++23)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Magpiny/dobar"
+license=('GPL-3.0-or-later')
+depends=(
+  'qt6-base'
+  'qt6-declarative'
+  'qt6-multimedia'
+  'qt6-multimedia-ffmpeg'
+  'mpv'
+  'taglib'
+  'sqlite'
+  'hicolor-icon-theme'
+)
+makedepends=(
+  'cmake'
+  'ninja'
+  'pkgconf'
+)
+source=()
+sha256sums=()
+
+build() {
+  cmake -S "$startdir/../.." -B build -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DBUILD_TESTING=OFF
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+  install -Dm644 "$startdir/../../LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

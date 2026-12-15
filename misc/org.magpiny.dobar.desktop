@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Dobar
+GenericName=Music & Video Player
+Comment=Lightweight cross-platform music library and video player
+Exec=dobar %U
+Icon=org.magpiny.dobar
+Terminal=false
+Categories=AudioVideo;Audio;Video;Player;Qt;
+MimeType=audio/flac;audio/mpeg;audio/mp4;audio/ogg;audio/opus;audio/wav;audio/x-wav;audio/aac;audio/x-vorbis+ogg;audio/x-ape;audio/x-wavpack;audio/x-mpegurl;audio/mpegurl;video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/mpeg;video/ogg;
+StartupNotify=true
+StartupWMClass=dobar
+X-KDE-Protocols=file,http,https

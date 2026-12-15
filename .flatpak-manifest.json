@@ -1,0 +1,33 @@
+{
+    "id": "org.magpiny.dobar",
+    "branch": "main",
+    "runtime": "org.kde.Platform",
+    "runtime-version": "6.8",
+    "sdk": "org.kde.Sdk",
+    "command": "dobar",
+    "finish-args": [
+        "--device=dri",
+        "--share=ipc",
+        "--share=network",
+        "--socket=pulseaudio",
+        "--socket=wayland",
+        "--socket=fallback-x11",
+        "--filesystem=xdg-music:ro",
+        "--filesystem=xdg-videos:ro",
+        "--filesystem=/run/media:ro",
+        "--filesystem=/media:ro",
+        "--own-name=org.mpris.MediaPlayer2.dobar.*"
+    ],
+    "modules": [
+        {
+            "name": "dobar",
+            "buildsystem": "cmake-ninja",
+            "sources": [
+                {
+                    "type": "dir",
+                    "path": "."
+                }
+            ]
+        }
+    ]
+}

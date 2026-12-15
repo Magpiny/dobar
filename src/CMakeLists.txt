@@ -1,0 +1,132 @@
+# /////////////////////////////////////////////////////////////////////////////
+# Name:        src/CMakeLists.txt
+# Purpose:     Dobar core library and pure-Qt6 QML executable targets
+# Author:      Wanjare S<samuelwanjare@protonmail.com>
+# Created:     2026-12-15
+# Copyright:   (c) 2026 Magpiny. All rights reserved.
+# Licence:     GPL-3.0-or-later
+# /////////////////////////////////////////////////////////////////////////////
+
+add_library(dobar_core STATIC
+    core/app_info.hpp
+    core/format_utils.hpp
+    core/i18n_manager.hpp
+    core/i18n_manager.cpp
+    core/string_pool.hpp
+    core/media_url_validator.hpp
+    core/media_url_validator.cpp
+    core/media_classifier.hpp
+    core/media_classifier.cpp
+    core/settings_store.hpp
+    core/settings_store.cpp
+    media/i_playback_engine.hpp
+    media/qt_multimedia_engine.hpp
+    media/qt_multimedia_engine.cpp
+    media/mpv_engine.hpp
+    media/mpv_engine.cpp
+    media/mpv_video_item.hpp
+    media/mpv_video_item.cpp
+    media/play_queue_model.hpp
+    media/play_queue_model.cpp
+    media/playlist_io.hpp
+    media/playlist_io.cpp
+    media/audio_device_manager.hpp
+    media/audio_device_manager.cpp
+    media/lyrics_engine.hpp
+    media/lyrics_engine.cpp
+    library/library_database.hpp
+    library/library_database.cpp
+    library/library_scanner.hpp
+    library/library_scanner.cpp
+    library/library_models.hpp
+    library/library_models.cpp
+    platform/i_media_session.hpp
+    platform/mpris2_session.hpp
+    platform/mpris2_session.cpp
+    platform/sleep_inhibitor.hpp
+    platform/sleep_inhibitor.cpp
+    platform/tray_controller.hpp
+    platform/tray_controller.cpp
+    ui/mdl_theme.hpp
+    ui/mdl_theme.cpp
+    ui/app_controller.hpp
+    ui/app_controller.cpp
+)
+
+target_include_directories(dobar_core PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_BINARY_DIR}"
+)
+
+target_link_libraries(dobar_core
+    PUBLIC
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Network
+        Qt6::OpenGL
+        Qt6::Qml
+        Qt6::Quick
+        Qt6::QuickControls2
+        Qt6::Multimedia
+        Qt6::Sql
+        SQLite3::SQLite3
+        dobar_compiler_flags
+)
+
+if(TARGET PkgConfig::TAGLIB)
+    target_link_libraries(dobar_core PUBLIC PkgConfig::TAGLIB)
+else()
+    target_link_libraries(dobar_core PUBLIC TagLib::tag)
+endif()
+
+if(DOBAR_HAS_MPV AND TARGET PkgConfig::MPV)
+    target_link_libraries(dobar_core PUBLIC PkgConfig::MPV)
+endif()
+
+if(UNIX AND NOT APPLE)
+    target_link_libraries(dobar_core PUBLIC Qt6::DBus)
+endif()
+
+qt_add_executable(dobar
+    main.cpp
+)
+
+qt_add_resources(dobar "dobar_assets"
+    PREFIX "/"
+    FILES
+        assets/dobar-icon.png
+        assets/dobar-logo.png
+)
+
+qt_add_qml_module(dobar
+    URI org.magpiny.dobar
+    VERSION 1.0
+    QML_FILES
+        qml/Main.qml
+        qml/WelcomeShell.qml
+        qml/MusicShell.qml
+        qml/VideoShell.qml
+        qml/MiniPlayerWindow.qml
+        qml/components/AboutDialog.qml
+        qml/components/ErrorDialog.qml
+        qml/components/MdlButton.qml
+        qml/components/MdlIcon.qml
+        qml/components/MdlSeekSlider.qml
+        qml/components/EqualizerPopup.qml
+        qml/components/AudioDevicePopup.qml
+        qml/components/LyricsPanel.qml
+        qml/components/SettingsDialog.qml
+        qml/components/ShortcutsDialog.qml
+)
+
+target_link_libraries(dobar PRIVATE dobar_core)
+
+set_target_properties(dobar PROPERTIES
+    WIN32_EXECUTABLE TRUE
+    MACOSX_BUNDLE TRUE
+)
+
+install(TARGETS dobar
+    BUNDLE DESTINATION .
+    RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+)

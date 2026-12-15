@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 Magpiny
+# SPDX-License-Identifier: GPL-3.0-or-later
+---
+name: dobar
+confinement: strict
+grade: stable
+base: core24
+adopt-info: dobar
+apps:
+  dobar:
+    common-id: org.magpiny.dobar.desktop
+    desktop: usr/share/applications/org.magpiny.dobar.desktop
+    command: usr/bin/dobar
+    slots:
+      - mpris
+    plugs:
+      - home
+      - network
+      - audio-playback
+      - opengl
+      - wayland
+      - x11
+      - desktop
+      - desktop-legacy
+parts:
+  dobar:
+    parse-info:
+      - usr/share/metainfo/org.magpiny.dobar.appdata.xml
+    plugin: cmake
+    source: .
+    source-type: local
+    cmake-parameters:
+      - -DCMAKE_INSTALL_PREFIX=/usr
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_TESTING=OFF
