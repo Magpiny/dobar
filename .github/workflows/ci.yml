@@ -19,12 +19,16 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install dependencies
+      - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build pkg-config libsqlite3-dev libtag-dev libmpv-dev \
-            qt6-base-dev qt6-declarative-dev qt6-multimedia-dev qml6-module-qtquick-controls \
-            qml6-module-qtquick-dialogs qml6-module-qtquick-layouts qml6-module-qtmultimedia
+          sudo apt-get install -y ninja-build pkg-config libsqlite3-dev libtag1-dev libmpv-dev \
+            libgl1-mesa-dev libxkbcommon-dev libdbus-1-dev
+      - name: Install Qt 6.8
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.2'
+          modules: 'qtmultimedia'
       - name: Configure & Build (ASan + UBSan)
         run: cmake --preset asan && cmake --build --preset asan -j$(nproc)
       - name: Run Unit & Stress Tests under ASan/UBSan
@@ -42,10 +46,13 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build pkg-config libsqlite3-dev libtag-dev libmpv-dev \
-            qt6-base-dev qt6-declarative-dev qt6-multimedia-dev qml6-module-qtquick-controls \
-            qml6-module-qtquick-dialogs qml6-module-qtquick-layouts qml6-module-qtmultimedia \
-            fuse libfuse2 patchelf desktop-file-utils
+          sudo apt-get install -y ninja-build pkg-config libsqlite3-dev libtag1-dev libmpv-dev \
+            libgl1-mesa-dev libxkbcommon-dev libdbus-1-dev fuse libfuse2 patchelf desktop-file-utils
+      - name: Install Qt 6.8
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.2'
+          modules: 'qtmultimedia'
       - name: Build & Install into AppDir
         run: |
           cmake -B build-appimage -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF
@@ -56,7 +63,7 @@ jobs:
           curl -fSL -o linuxdeploy-x86_64.AppImage https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           curl -fSL -o linuxdeploy-plugin-qt-x86_64.AppImage https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-qt-x86_64.AppImage
-          export QMAKE=/usr/lib/qt6/bin/qmake
+          export QMAKE="$Qt6_DIR/bin/qmake"
           export QML_SOURCES_PATHS="$PWD/src/qml"
           export EXTRA_QT_PLUGINS="multimedia;sqldrivers;wayland-shell-integration;platforms"
           export APPIMAGE_EXTRACT_AND_RUN=1
@@ -126,6 +133,15 @@ jobs:
           Invoke-WebRequest -Uri $asset.browser_download_url -OutFile mpv-win/mpv-dev.7z
           7z x mpv-win/mpv-dev.7z -ompv-win -y | Out-Null
           Push-Location mpv-win
+          if (-not (Test-Path mpv.def)) {
+            $exports = dumpbin /EXPORTS libmpv-2.dll | ForEach-Object {
+              if ($_ -match '^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(mpv_\w+)') { $Matches[1] }
+            }
+            if (-not $exports -or $exports.Count -eq 0) {
+              throw "Failed to extract mpv_* exports from libmpv-2.dll"
+            }
+            @("LIBRARY libmpv-2.dll", "EXPORTS") + $exports | Set-Content -Encoding Ascii mpv.def
+          }
           lib /def:mpv.def /name:libmpv-2.dll /out:mpv.lib /machine:x64
           Pop-Location
           Get-ChildItem mpv-win
@@ -177,7 +193,8 @@ jobs:
   # 5. macOS (Apple Silicon -> .app & .dmg via macdeployqt)
   # ===========================================================================
   macos-ci:
-    runs-on: macos-15
+    runs-on: macos-14
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies

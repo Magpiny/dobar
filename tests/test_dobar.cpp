@@ -281,6 +281,39 @@ private Q_SLOTS:
 
         const auto parsed_hls = PlaylistIo::ParseM3uContent(hls_master);
         QVERIFY(parsed_hls.is_hls_master);
+
+        // Verify srt://, rtp://, udp://@239.x.x.x:port allowed while smb:// & UNC remain blocked
+        QVERIFY(dobar::core::resolve_user_media_input(QStringLiteral("srt://stream.example.com:9000"), QStringLiteral("/tmp"), false).has_value());
+        QVERIFY(dobar::core::resolve_user_media_input(QStringLiteral("rtp://239.0.0.1:5004"), QStringLiteral("/tmp"), false).has_value());
+        QVERIFY(dobar::core::resolve_user_media_input(QStringLiteral("udp://@239.1.2.3:1234"), QStringLiteral("/tmp"), false).has_value());
+        QVERIFY(!dobar::core::resolve_user_media_input(QStringLiteral("smb://nas/share/movie.mkv"), QStringLiteral("/tmp"), false).has_value());
+        QVERIFY(!dobar::core::resolve_user_media_input(QStringLiteral("\\\\nas\\share\\movie.mkv"), QStringLiteral("/tmp"), false).has_value());
+
+        // Verify remote .pls and .xspf internet radio parsing
+        const QString pls_text = QStringLiteral(
+            "[playlist]\n"
+            "File1=https://radio.example.com/stream.opus\n"
+            "Title1=Lo-Fi Radio\n"
+            "Length1=-1\n"
+            "NumberOfEntries=1\n");
+        const auto pls_items = PlaylistIo::ParsePlsContent(pls_text);
+        QCOMPARE(pls_items.size(), static_cast<std::size_t>(1));
+        QCOMPARE(pls_items[0].title, QStringLiteral("Lo-Fi Radio"));
+        QCOMPARE(pls_items[0].kind, dobar::core::MediaKind::AUDIO);
+
+        const QString xspf_text = QStringLiteral(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<playlist version=\"1\" xmlns=\"http://xspf.org/ns/0/\"><trackList>"
+            "<track><location>https://radio.example.com/jazz.aac</location>"
+            "<title>Smooth Jazz FM</title><creator>JazzNet</creator>"
+            "<image>https://radio.example.com/jazz.png</image></track>"
+            "</trackList></playlist>");
+        const auto xspf_items = PlaylistIo::ParseXspfContent(xspf_text);
+        QCOMPARE(xspf_items.size(), static_cast<std::size_t>(1));
+        QCOMPARE(xspf_items[0].title, QStringLiteral("Smooth Jazz FM"));
+        QCOMPARE(xspf_items[0].artist, QStringLiteral("JazzNet"));
+        QCOMPARE(xspf_items[0].cover_art_url, QStringLiteral("https://radio.example.com/jazz.png"));
+        QCOMPARE(xspf_items[0].kind, dobar::core::MediaKind::AUDIO);
     }
 };
 

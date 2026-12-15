@@ -38,10 +38,11 @@ constexpr std::array<QLatin1StringView, 15> VIDEO_EXTENSIONS = {
     QLatin1StringView("flv"),  QLatin1StringView("3gp"),  QLatin1StringView("vob"),
 };
 
-constexpr std::array<QLatin1StringView, 3> PLAYLIST_EXTENSIONS = {
+constexpr std::array<QLatin1StringView, 4> PLAYLIST_EXTENSIONS = {
     QLatin1StringView("m3u"),
     QLatin1StringView("m3u8"),
     QLatin1StringView("pls"),
+    QLatin1StringView("xspf"),
 };
 
 template <std::size_t N>

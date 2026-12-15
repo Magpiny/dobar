@@ -493,18 +493,20 @@ void AppController::openUrls(const QList<QUrl> &urls) {
         return;
     }
 
-    // Single remote IPTV playlist (.m3u / .m3u8 / m3u query): inspect asynchronously for multi-channel guide
+    // Single remote IPTV / Internet Radio playlist (.m3u, .m3u8, .pls, .xspf): inspect asynchronously
     if (urls.size() == 1) {
         const auto validated = core::validate_media_url(urls.first(), false);
         if (validated && !validated->isLocalFile()) {
             const QString lower_url = validated->toString().toLower();
             const QString path_lower = validated->path().toLower();
-            const bool maybe_m3u = path_lower.endsWith(QLatin1StringView(".m3u"))
+            const bool maybe_playlist = path_lower.endsWith(QLatin1StringView(".m3u"))
                 || path_lower.endsWith(QLatin1StringView(".m3u8"))
+                || path_lower.endsWith(QLatin1StringView(".pls"))
+                || path_lower.endsWith(QLatin1StringView(".xspf"))
                 || lower_url.contains(QLatin1StringView("type=m3u"))
                 || lower_url.contains(QLatin1StringView("output=m3u"));
-            if (maybe_m3u && (validated->scheme() == QLatin1StringView("http")
-                              || validated->scheme() == QLatin1StringView("https"))) {
+            if (maybe_playlist && (validated->scheme() == QLatin1StringView("http")
+                                   || validated->scheme() == QLatin1StringView("https"))) {
                 FetchRemoteIptvPlaylist(*validated);
                 return;
             }
@@ -629,8 +631,33 @@ void AppController::FetchRemoteIptvPlaylist(const QUrl &url) {
         constexpr qint64 MAX_PLAYLIST_BYTES = 12 * 1024 * 1024;
         const QByteArray raw = reply->read(MAX_PLAYLIST_BYTES);
         const QString text = QString::fromUtf8(raw);
-        auto parsed = media::PlaylistIo::ParseM3uContent(text);
+        const QString path_lower = url.path().toLower();
 
+        if (path_lower.endsWith(QLatin1StringView(".pls"))
+            || text.trimmed().startsWith(QLatin1StringView("[playlist]"), Qt::CaseInsensitive)) {
+            auto pls_items = media::PlaylistIo::ParsePlsContent(text);
+            if (!pls_items.empty()) {
+                m_queue->SetItems(std::move(pls_items), 0);
+                SetIptvGuideOpen(HasIptvChannels());
+                return;
+            }
+            PlaySingleRemoteUrl(url);
+            return;
+        }
+
+        if (path_lower.endsWith(QLatin1StringView(".xspf"))
+            || text.contains(QLatin1StringView("<playlist"), Qt::CaseInsensitive)) {
+            auto xspf_items = media::PlaylistIo::ParseXspfContent(text);
+            if (!xspf_items.empty()) {
+                m_queue->SetItems(std::move(xspf_items), 0);
+                SetIptvGuideOpen(HasIptvChannels());
+                return;
+            }
+            PlaySingleRemoteUrl(url);
+            return;
+        }
+
+        auto parsed = media::PlaylistIo::ParseM3uContent(text);
         if (parsed.is_hls_master || parsed.items.size() <= 1) {
             // Single adaptive-bitrate HLS stream: libmpv automatically picks the best quality stream
             PlaySingleRemoteUrl(url);

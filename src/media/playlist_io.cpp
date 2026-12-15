@@ -20,6 +20,7 @@
 #include <QHash>
 #include <QRegularExpression>
 #include <QTextStream>
+#include <QXmlStreamReader>
 
 namespace dobar::media {
 
@@ -136,6 +137,140 @@ ParsedM3uResult PlaylistIo::ParseM3uContent(const QString &content, const QStrin
     return result;
 }
 
+std::vector<QueueItem> PlaylistIo::ParsePlsContent(const QString &content, const QString &base_dir) {
+    std::vector<QueueItem> items;
+    QHash<int, QString> files;
+    QHash<int, QString> titles;
+    QHash<int, std::int64_t> lengths;
+    int max_index = 0;
+
+    const QStringList lines = content.split(u'\n');
+    for (const QString &raw_line : lines) {
+        const QString line = raw_line.trimmed();
+        if (line.isEmpty() || line.startsWith(u'[') || line.startsWith(u'#') || line.startsWith(u';')) {
+            continue;
+        }
+        const qsizetype eq = line.indexOf(u'=');
+        if (eq <= 0) {
+            continue;
+        }
+        const QString key = line.left(eq).trimmed();
+        const QString val = line.mid(eq + 1).trimmed();
+
+        if (key.startsWith(QLatin1StringView("File"), Qt::CaseInsensitive)) {
+            bool ok = false;
+            const int idx = key.mid(4).toInt(&ok);
+            if (ok && idx > 0) {
+                files.insert(idx, val);
+                max_index = std::max(max_index, idx);
+            }
+        } else if (key.startsWith(QLatin1StringView("Title"), Qt::CaseInsensitive)) {
+            bool ok = false;
+            const int idx = key.mid(5).toInt(&ok);
+            if (ok && idx > 0) {
+                titles.insert(idx, val);
+            }
+        } else if (key.startsWith(QLatin1StringView("Length"), Qt::CaseInsensitive)) {
+            bool ok = false;
+            const int idx = key.mid(6).toInt(&ok);
+            const std::int64_t sec = val.toLongLong();
+            if (ok && idx > 0 && sec > 0) {
+                lengths.insert(idx, sec * 1000);
+            }
+        }
+    }
+
+    for (int i = 1; i <= max_index; ++i) {
+        if (!files.contains(i)) {
+            continue;
+        }
+        const auto validated = core::resolve_user_media_input(files.value(i), base_dir, false);
+        if (!validated) {
+            continue;
+        }
+        QueueItem item;
+        item.url = *validated;
+        item.title = titles.value(i);
+        item.duration_ms = lengths.value(i, 0);
+        item.kind = core::MediaClassifier::ClassifyUrlFast(item.url);
+        items.push_back(std::move(item));
+    }
+
+    return items;
+}
+
+std::vector<QueueItem> PlaylistIo::ParseXspfContent(const QString &content, const QString &base_dir) {
+    std::vector<QueueItem> items;
+    QXmlStreamReader xml(content);
+
+    bool in_track = false;
+    QString location;
+    QString title;
+    QString creator;
+    QString album;
+    QString image;
+    std::int64_t duration_ms = 0;
+
+    while (!xml.atEnd()) {
+        const auto token = xml.readNext();
+        if (token == QXmlStreamReader::StartElement) {
+            const QString name = xml.name().toString().toLower();
+            if (name == QLatin1StringView("track")) {
+                in_track = true;
+                location.clear();
+                title.clear();
+                creator.clear();
+                album.clear();
+                image.clear();
+                duration_ms = 0;
+            } else if (in_track) {
+                if (name == QLatin1StringView("location")) {
+                    location = xml.readElementText().trimmed();
+                } else if (name == QLatin1StringView("title")) {
+                    title = xml.readElementText().trimmed();
+                } else if (name == QLatin1StringView("creator")) {
+                    creator = xml.readElementText().trimmed();
+                } else if (name == QLatin1StringView("album")) {
+                    album = xml.readElementText().trimmed();
+                } else if (name == QLatin1StringView("image")) {
+                    const QString raw_img = xml.readElementText().trimmed();
+                    const QUrl img_url(raw_img);
+                    if (img_url.isValid() && (img_url.scheme() == QLatin1StringView("https")
+                                              || img_url.scheme() == QLatin1StringView("http"))) {
+                        image = img_url.toString();
+                    }
+                } else if (name == QLatin1StringView("duration")) {
+                    bool ok = false;
+                    const std::int64_t ms = xml.readElementText().trimmed().toLongLong(&ok);
+                    if (ok && ms > 0) {
+                        duration_ms = ms;
+                    }
+                }
+            }
+        } else if (token == QXmlStreamReader::EndElement) {
+            if (xml.name().toString().compare(QLatin1StringView("track"), Qt::CaseInsensitive) == 0 && in_track) {
+                in_track = false;
+                if (!location.isEmpty()) {
+                    const auto validated = core::resolve_user_media_input(location, base_dir, false);
+                    if (validated) {
+                        QueueItem item;
+                        item.url = *validated;
+                        item.title = std::move(title);
+                        item.artist = std::move(creator);
+                        item.album = std::move(album);
+                        item.cover_art_url = std::move(image);
+                        item.duration_ms = duration_ms;
+                        item.kind = core::MediaClassifier::ClassifyUrlFast(item.url);
+                        items.push_back(std::move(item));
+                    }
+                }
+            }
+        }
+    }
+
+    return items;
+}
+
 std::expected<std::vector<QueueItem>, QString> PlaylistIo::LoadFromFile(const QString &file_path) {
     QFile file(file_path);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
@@ -145,71 +280,16 @@ std::expected<std::vector<QueueItem>, QString> PlaylistIo::LoadFromFile(const QS
     const QFileInfo fi(file_path);
     const QString base_dir = fi.absolutePath();
     const QString suffix = fi.suffix().toLower();
+    const QString content = QString::fromUtf8(file.readAll());
 
     if (suffix == QLatin1StringView("pls")) {
-        QTextStream in(&file);
-        std::vector<QueueItem> items;
-        QHash<int, QString> files;
-        QHash<int, QString> titles;
-        QHash<int, std::int64_t> lengths;
-        int max_index = 0;
-
-        while (!in.atEnd()) {
-            const QString line = in.readLine().trimmed();
-            if (line.isEmpty() || line.startsWith(u'[') || line.startsWith(u'#')) {
-                continue;
-            }
-            const qsizetype eq = line.indexOf(u'=');
-            if (eq <= 0) {
-                continue;
-            }
-            const QString key = line.left(eq).trimmed();
-            const QString val = line.mid(eq + 1).trimmed();
-
-            if (key.startsWith(QLatin1StringView("File"), Qt::CaseInsensitive)) {
-                bool ok = false;
-                const int idx = key.mid(4).toInt(&ok);
-                if (ok && idx > 0) {
-                    files.insert(idx, val);
-                    max_index = std::max(max_index, idx);
-                }
-            } else if (key.startsWith(QLatin1StringView("Title"), Qt::CaseInsensitive)) {
-                bool ok = false;
-                const int idx = key.mid(5).toInt(&ok);
-                if (ok && idx > 0) {
-                    titles.insert(idx, val);
-                }
-            } else if (key.startsWith(QLatin1StringView("Length"), Qt::CaseInsensitive)) {
-                bool ok = false;
-                const int idx = key.mid(6).toInt(&ok);
-                const std::int64_t sec = val.toLongLong();
-                if (ok && idx > 0 && sec > 0) {
-                    lengths.insert(idx, sec * 1000);
-                }
-            }
-        }
-
-        for (int i = 1; i <= max_index; ++i) {
-            if (!files.contains(i)) {
-                continue;
-            }
-            const auto validated = core::resolve_user_media_input(files.value(i), base_dir, false);
-            if (!validated) {
-                continue;
-            }
-            QueueItem item;
-            item.url = *validated;
-            item.title = titles.value(i);
-            item.duration_ms = lengths.value(i, 0);
-            item.kind = core::MediaClassifier::ClassifyUrlFast(item.url);
-            items.push_back(std::move(item));
-        }
-
-        return items;
+        return ParsePlsContent(content, base_dir);
+    }
+    if (suffix == QLatin1StringView("xspf")) {
+        return ParseXspfContent(content, base_dir);
     }
 
     // M3U / M3U8 parser (supports IPTV tvg-logo & group-title)
-    const QString content = QString::fromUtf8(file.readAll());
     return ParseM3uContent(content, base_dir).items;
 }
 

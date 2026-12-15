@@ -21,7 +21,7 @@ namespace dobar::core {
 
 namespace {
 
-constexpr std::array<QLatin1StringView, 7> ALLOWED_SCHEMES = {
+constexpr std::array<QLatin1StringView, 10> ALLOWED_SCHEMES = {
     QLatin1StringView("file"),
     QLatin1StringView("http"),
     QLatin1StringView("https"),
@@ -29,6 +29,9 @@ constexpr std::array<QLatin1StringView, 7> ALLOWED_SCHEMES = {
     QLatin1StringView("rtsps"),
     QLatin1StringView("rtmp"),
     QLatin1StringView("mms"),
+    QLatin1StringView("srt"),
+    QLatin1StringView("rtp"),
+    QLatin1StringView("udp"),
 };
 
 [[nodiscard]] bool is_allowed_scheme(const QString &scheme) {
@@ -50,7 +53,7 @@ QString validation_error_to_string(UrlValidationError error) {
     case UrlValidationError::INVALID_URL:
         return QStringLiteral("Media URL is malformed.");
     case UrlValidationError::DISALLOWED_SCHEME:
-        return QStringLiteral("Unsupported or blocked URI scheme (only file, http, https, rtsp, rtmp, mms allowed).");
+        return QStringLiteral("Unsupported or blocked URI scheme (allowed: file, http, https, rtsp, rtsps, rtmp, mms, srt, rtp, udp).");
     case UrlValidationError::DISALLOWED_UNC_PATH:
         return QStringLiteral("Remote UNC network shares are blocked by default for security.");
     case UrlValidationError::SPECIAL_DEVICE_NODE:
@@ -109,8 +112,9 @@ std::expected<QUrl, UrlValidationError> validate_media_url(const QUrl &url,
         return QUrl::fromLocalFile(QDir::cleanPath(local_path));
     }
 
-    // http / https stream validation
-    if (url.host().isEmpty()) {
+    // Network stream validation (udp/rtp allow multicast listen URLs like udp://@:5000 with port only)
+    const bool is_datagram_stream = (scheme == QLatin1StringView("udp") || scheme == QLatin1StringView("rtp"));
+    if (url.host().isEmpty() && !(is_datagram_stream && url.port() > 0)) {
         return std::unexpected(UrlValidationError::INVALID_URL);
     }
 

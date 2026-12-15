@@ -34,6 +34,14 @@ public:
         const QString &content,
         const QString &base_dir = {});
 
+    [[nodiscard]] static std::vector<QueueItem> ParsePlsContent(
+        const QString &content,
+        const QString &base_dir = {});
+
+    [[nodiscard]] static std::vector<QueueItem> ParseXspfContent(
+        const QString &content,
+        const QString &base_dir = {});
+
     [[nodiscard]] static std::expected<void, QString> SaveM3u8(
         const QString &file_path,
         const std::vector<QueueItem> &items);

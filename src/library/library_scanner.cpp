@@ -155,6 +155,7 @@ TrackRecord LibraryScanner::ReadTrackMetadata(const QString &file_path, const QS
             }
         }
 
+#if TAGLIB_MAJOR_VERSION >= 2
         // TagLib 2.x unified embedded cover art extraction
         const auto pictures = ref.file()->complexProperties("PICTURE");
         if (!pictures.isEmpty()) {
@@ -168,6 +169,7 @@ TrackRecord LibraryScanner::ReadTrackMetadata(const QString &file_path, const QS
                 }
             }
         }
+#endif
     }
 
     if (rec.cover_art_path.isEmpty() && !cover_cache_dir.isEmpty()) {
