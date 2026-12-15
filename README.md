@@ -70,19 +70,6 @@ dobar
 
 > **Tip (Linux External Drives & Portal Integration):** Running `cmake --install build-release --prefix ~/.local` registers `org.magpiny.dobar.desktop` with your desktop portal so the native file picker displays mounted USB flash drives and external hard disks automatically.
 
-## Stream Protocal and Format Support Status
-
-| Stream / Format | Works Right Now? | Details |
-| --- | :---: | --- |
-| Progressive HTTP(S) Media (`.mp4`, `.mkv`, `.webm`, `.mp3`, `.flac`, `.ogg` direct links from cloud drives / self-hosted servers) | Yes | Allowed (`http://`, `https://`), hardware-decoded, seeks via HTTP range requests, and auto-switches to Music UI for audio or Video UI for video. |
-| MPEG-DASH (`.mpd` over `http://`, `https://`) | Yes | Allowed (`http://`, `https://`) and decoded natively by FFmpeg's `dash` demuxer inside `libmpv` (including adaptive quality & subtitles). |
-| Internet Radio (`.m3u`, `.m3u8`, `.pls`, `.aac`, `.mp3`, `.opus`) | Mostly Yes | Direct `.aac`/`.mp3`/`.opus` streams, `.m3u`/`.m3u8`, and local `.pls` files work and auto-morph to the Music UI. Not yet: `.xspf` XML playlists and remote `.pls` expansion (currently only `.m3u`/`.m3u8` is fetched remotely; `.pls` is parsed locally). |
-| RTSP (`rtsp://`, `rtsps://`) | Yes | Allowed and supported natively (works for IP cameras / CCTV RTSP feeds). |
-| `.sdp` session files | Local / HTTP only | Works if opened as a local `.sdp` file or over `http(s)://` (subject to FFmpeg's `protocol_whitelist` if it references `rtp`/`udp`). |
-| `srt://` (Secure Reliable Transport) | Blocked by allowlist | `libmpv`/FFmpeg supports it (when built with `libsrt`), but `srt` is not in `ALLOWED_SCHEMES` yet. |
-| `rtp://` & `udp://@239.x.x.x:port` (Multicast IPTV) | Blocked by allowlist | `libmpv`/FFmpeg supports both natively, but `rtp` and `udp` are not in `ALLOWED_SCHEMES` yet (and `udp://@239.x.x.x:port` needs the `@` multicast host handled in `validate_media_url`). |
-| Network shares / NAS (`dav://`, `davs://`, `sftp://`, `smb://`) | Blocked by design | Intentionally blocked in media_url_validator.cpp to prevent credential/NTLM leaks from untrusted playlists (`smb://` / UNC shares). `dav://`/`davs://` work over `http(s)://` if passed as standard `https://` WebDAV URLs. |
-
 
 ## Tech Stack & Acknowledgments
 - **Language & Build:** C++23, CMake, Ninja
