@@ -18,7 +18,7 @@ jobs:
   linux-ci-asan:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install system dependencies
         run: |
           sudo apt-get update
@@ -29,6 +29,7 @@ jobs:
         with:
           version: '6.8.2'
           modules: 'qtmultimedia'
+          cache: true
       - name: Configure & Build (ASan + UBSan)
         run: cmake --preset asan && cmake --build --preset asan -j$(nproc)
       - name: Run Unit & Stress Tests under ASan/UBSan
@@ -42,7 +43,7 @@ jobs:
     needs: [ linux-ci-asan ]
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -53,6 +54,7 @@ jobs:
         with:
           version: '6.8.2'
           modules: 'qtmultimedia'
+          cache: true
       - name: Build & Install into AppDir
         run: |
           cmake -B build-appimage -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF
@@ -63,7 +65,8 @@ jobs:
           curl -fSL -o linuxdeploy-x86_64.AppImage https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           curl -fSL -o linuxdeploy-plugin-qt-x86_64.AppImage https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-qt-x86_64.AppImage
-          export QMAKE="$Qt6_DIR/bin/qmake"
+          export QMAKE="$(command -v qmake || command -v qmake6 || find "${QT_ROOT_DIR:-$HOME}" -name qmake -type f 2>/dev/null | head -n1)"
+          echo "Using QMAKE=$QMAKE"
           export QML_SOURCES_PATHS="$PWD/src/qml"
           export EXTRA_QT_PLUGINS="multimedia;sqldrivers;wayland-shell-integration;platforms"
           export APPIMAGE_EXTRACT_AND_RUN=1
@@ -86,7 +89,7 @@ jobs:
     container:
       image: archlinux:latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install Arch/CachyOS dependencies & build .pkg.tar.zst
         run: |
           pacman -Syu --noconfirm base-devel cmake ninja pkgconf qt6-base qt6-declarative \
@@ -110,7 +113,7 @@ jobs:
   windows-ci:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
@@ -119,13 +122,28 @@ jobs:
         with:
           version: '6.8.2'
           modules: 'qtmultimedia'
+          cache: true
+      - name: Cache vcpkg packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            C:/vcpkg/installed
+            ${{ env.LOCALAPPDATA }}/vcpkg/archives
+          key: vcpkg-win-x64-sqlite3-taglib-v1
       - name: Install SQLite3 & TagLib via vcpkg
         shell: pwsh
         run: |
           $vcpkgRoot = if ($env:VCPKG_INSTALLATION_ROOT) { $env:VCPKG_INSTALLATION_ROOT } else { $env:VCPKG_ROOT }
           & "$vcpkgRoot\vcpkg.exe" install sqlite3:x64-windows taglib:x64-windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Cache libmpv Windows dev archive
+        id: cache-mpv
+        uses: actions/cache@v4
+        with:
+          path: mpv-win
+          key: mpv-win-x64-v1
       - name: Download prebuilt libmpv-2.dll & generate MSVC import library
+        if: steps.cache-mpv.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $release = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest"
@@ -165,12 +183,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build-win
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item "$mpvRoot/libmpv-2.dll" build-win/tests/ -Force
+          # Place runtime DLLs directly beside test_dobar.exe (build-win/) and in build-win/tests/
           $vcpkgBin = "$vcpkgRoot\installed\x64-windows\bin"
+          Copy-Item "$mpvRoot/libmpv-2.dll" build-win/ -Force
+          Copy-Item "$mpvRoot/libmpv-2.dll" build-win/tests/ -Force
           if (Test-Path $vcpkgBin) {
+            Copy-Item "$vcpkgBin\*.dll" build-win/ -Force -ErrorAction SilentlyContinue
             Copy-Item "$vcpkgBin\*.dll" build-win/tests/ -Force -ErrorAction SilentlyContinue
           }
-          $qtBin = if ($env:Qt6_DIR) { "$env:Qt6_DIR\bin" } else { "" }
+          $qtBin = if ($env:QT_ROOT_DIR) { "$env:QT_ROOT_DIR\bin" } else { "" }
           $env:PATH = "$mpvRoot;$vcpkgBin;$qtBin;$env:PATH"
           ctest --test-dir build-win --output-on-failure -V
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -183,7 +204,8 @@ jobs:
           $vcpkgBin = "$vcpkgRoot\installed\x64-windows\bin"
           $mpvRoot = (Resolve-Path mpv-win).Path
           New-Item -ItemType Directory -Force -Path dist-win | Out-Null
-          Copy-Item build-win/src/dobar.exe dist-win/
+          $dobarExe = if (Test-Path build-win/dobar.exe) { "build-win/dobar.exe" } else { "build-win/src/dobar.exe" }
+          Copy-Item $dobarExe dist-win/
           Copy-Item "$mpvRoot/libmpv-2.dll" dist-win/
           if (Test-Path $vcpkgBin) {
             Copy-Item "$vcpkgBin\*.dll" dist-win/ -Force -ErrorAction SilentlyContinue
@@ -214,23 +236,31 @@ jobs:
   # ===========================================================================
   macos-ci:
     runs-on: macos-15-intel
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - name: Install dependencies
-        run: brew install ninja qt@6 sqlite taglib mpv pkg-config
+      - uses: actions/checkout@v5
+      - name: Install Qt 6.8 (prebuilt binary + cached)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.2'
+          modules: 'qtmultimedia'
+          cache: true
+      - name: Install native dependencies via Homebrew
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: brew install ninja sqlite taglib mpv pkg-config
       - name: Configure, Build & Test
         run: |
-          export CMAKE_PREFIX_PATH="$(brew --prefix qt@6)"
           cmake -B build-mac -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
           cmake --build build-mac -j$(sysctl -n hw.ncpu)
           ctest --test-dir build-mac --output-on-failure
       - name: Bundle macOS .dmg via macdeployqt
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         run: |
-          export PATH="$(brew --prefix qt@6)/bin:$PATH"
-          macdeployqt build-mac/src/dobar.app -qmldir=src/qml -dmg
-          mv build-mac/src/dobar.dmg Dobar-macos.dmg
+          DOBAR_APP="$(find build-mac -maxdepth 3 -name 'dobar.app' -type d | head -n1)"
+          macdeployqt "$DOBAR_APP" -qmldir=src/qml -dmg
+          mv "${DOBAR_APP%.app}.dmg" Dobar-macos.dmg
           ls -lh Dobar-macos.dmg
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
@@ -239,12 +269,12 @@ jobs:
           path: Dobar-macos.dmg
 
   # ===========================================================================
-  # 6. Publish GitHub Release on v* Tags
+  # 6. Publish GitHub Release on v* Tags (publishes all passing platform builds)
   # ===========================================================================
   release:
     runs-on: ubuntu-24.04
     needs: [ linux-appimage, linux-arch-pkg, windows-ci, macos-ci ]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: always() && startsWith(github.ref, 'refs/tags/v') && (needs.linux-appimage.result == 'success' || needs.linux-arch-pkg.result == 'success' || needs.windows-ci.result == 'success' || needs.macos-ci.result == 'success')
     steps:
       - uses: actions/download-artifact@v4
         with:
