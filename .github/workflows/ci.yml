@@ -110,6 +110,30 @@ jobs:
             PKGBUILD
 
   # ===========================================================================
+  # 3b. Linux Flatpak / Flathub Bundle (.flatpak)
+  # ===========================================================================
+  linux-flatpak:
+    runs-on: ubuntu-24.04
+    needs: [ linux-ci-asan ]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.8
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build Flatpak Bundle (org.magpiny.dobar)
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: Dobar-linux-x86_64.flatpak
+          manifest-path: .flatpak-manifest.json
+          cache-key: flatpak-builder-${{ hashFiles('.flatpak-manifest.json') }}
+          upload-artifact: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dobar-linux-flatpak
+          path: Dobar-linux-x86_64.flatpak
+
+  # ===========================================================================
   # 4. Windows x64 (MSVC + Qt6 + libmpv-2.dll -> Portable .zip, NSIS .exe, WiX .msi)
   # ===========================================================================
   windows-ci:
@@ -192,8 +216,18 @@ jobs:
             Copy-Item "$vcpkgBin\*.dll" build-win/ -Force -ErrorAction SilentlyContinue
           }
           $qtBin = Split-Path (Get-Command windeployqt).Source -Parent
+          Copy-Item "$qtBin\Qt6Test.dll" build-win/ -Force -ErrorAction SilentlyContinue
           $env:PATH = "$mpvRoot;$vcpkgBin;$qtBin;$env:PATH"
-          windeployqt --release --no-translations build-win/test_dobar.exe
+          windeployqt --release --force --no-translations build-win/test_dobar.exe
+          Write-Host "=== test_dobar.exe DLL dependents ==="
+          dumpbin /DEPENDENTS build-win/test_dobar.exe
+          Write-Host "=== Running test_dobar.exe directly ==="
+          & .\build-win\test_dobar.exe -v1
+          $exitCode = $LASTEXITCODE
+          if ($exitCode -ne 0) {
+            Write-Host ("test_dobar.exe exited with code {0} (0x{1:X8})" -f $exitCode, ($exitCode -band 0xFFFFFFFF))
+            exit $exitCode
+          }
           ctest --test-dir build-win --output-on-failure -V
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Deploy Qt6 Runtime & Build Portable ZIP, NSIS EXE & WiX MSI
@@ -246,11 +280,17 @@ jobs:
           version: '6.8.2'
           modules: 'qtmultimedia'
           cache: true
-      - name: Install native dependencies via Homebrew
+      - name: Install native dependencies (without upgrading preinstalled cmake/sqlite)
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
-        run: brew install ninja sqlite taglib mpv pkg-config
+          HOMEBREW_NO_INSTALL_UPGRADE: '1'
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
+        run: |
+          # macOS SDK ships SQLite3 and runner pre-installs cmake, ninja, pkg-config.
+          # Only install taglib (and mpv if prebuilt bottle exists; fallback to QtMultimedia otherwise).
+          brew install taglib
+          brew install --force-bottle mpv || echo "No prebuilt mpv bottle on Intel macOS — using QtMultimedia backend"
       - name: Configure, Build & Test
         run: |
           cmake -B build-mac -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
@@ -274,8 +314,8 @@ jobs:
   # ===========================================================================
   release:
     runs-on: ubuntu-24.04
-    needs: [ linux-appimage, linux-arch-pkg, windows-ci, macos-ci ]
-    if: always() && startsWith(github.ref, 'refs/tags/v') && (needs.linux-appimage.result == 'success' || needs.linux-arch-pkg.result == 'success' || needs.windows-ci.result == 'success' || needs.macos-ci.result == 'success')
+    needs: [ linux-appimage, linux-arch-pkg, linux-flatpak, windows-ci, macos-ci ]
+    if: always() && startsWith(github.ref, 'refs/tags/v') && (needs.linux-appimage.result == 'success' || needs.linux-arch-pkg.result == 'success' || needs.linux-flatpak.result == 'success' || needs.windows-ci.result == 'success' || needs.macos-ci.result == 'success')
     steps:
       - uses: actions/download-artifact@v4
         with:
