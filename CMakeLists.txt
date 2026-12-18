@@ -84,10 +84,14 @@ endif()
 
 # Cross-platform fallback for Windows MSVC / macOS without pkg-config mpv
 if(DOBAR_ENABLE_MPV AND NOT MPV_FOUND)
-    find_path(MPV_INCLUDE_DIR NAMES mpv/client.h)
-    find_library(MPV_LIBRARY NAMES mpv libmpv libmpv-2)
+    find_path(MPV_INCLUDE_DIR NAMES mpv/client.h
+        HINTS /opt/homebrew/include /usr/local/include
+    )
+    find_library(MPV_LIBRARY NAMES mpv libmpv libmpv-2
+        HINTS /opt/homebrew/lib /usr/local/lib
+    )
     if(MPV_INCLUDE_DIR AND MPV_LIBRARY)
-        add_library(PkgConfig::MPV UNKNOWN IMPORTED)
+        add_library(PkgConfig::MPV UNKNOWN IMPORTED GLOBAL)
         set_target_properties(PkgConfig::MPV PROPERTIES
             IMPORTED_LOCATION "${MPV_LIBRARY}"
             INTERFACE_INCLUDE_DIRECTORIES "${MPV_INCLUDE_DIR}"
@@ -97,9 +101,25 @@ if(DOBAR_ENABLE_MPV AND NOT MPV_FOUND)
     endif()
 endif()
 
+# Guarantee PkgConfig::MPV always exposes the directory containing mpv/client.h
+if(MPV_FOUND AND TARGET PkgConfig::MPV)
+    get_target_property(_mpv_inc PkgConfig::MPV INTERFACE_INCLUDE_DIRECTORIES)
+    if(NOT _mpv_inc)
+        find_path(MPV_INCLUDE_DIR NAMES mpv/client.h
+            HINTS /opt/homebrew/include /usr/local/include
+        )
+        if(MPV_INCLUDE_DIR)
+            set_property(TARGET PkgConfig::MPV APPEND PROPERTY
+                INTERFACE_INCLUDE_DIRECTORIES "${MPV_INCLUDE_DIR}"
+            )
+        endif()
+    endif()
+endif()
+
 if(MPV_FOUND)
     set(DOBAR_HAS_MPV 1)
-    message(STATUS "Dobar: libmpv ${MPV_VERSION} found — enabling LibMpvEngine primary backend")
+    get_target_property(_mpv_final_inc PkgConfig::MPV INTERFACE_INCLUDE_DIRECTORIES)
+    message(STATUS "Dobar: libmpv ${MPV_VERSION} found (include: ${_mpv_final_inc}) — enabling LibMpvEngine primary backend")
 else()
     set(DOBAR_HAS_MPV 0)
     message(STATUS "Dobar: libmpv not found — using QtMultimediaEngine backend")
@@ -153,7 +173,11 @@ set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Lightweight cross-platform Music Library 
 set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/Magpiny/dobar")
 set(CPACK_PACKAGE_CONTACT "Wanjare Samuel <samuelwanjare@protonmail.com>")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
-set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+
+# WiX requires a license file with an extension (.txt or .rtf)
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/LICENSE" "${CMAKE_CURRENT_BINARY_DIR}/LICENSE.txt" COPYONLY)
+set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_BINARY_DIR}/LICENSE.txt")
+
 set(CPACK_PACKAGE_INSTALL_DIRECTORY "Dobar")
 if(WIN32)
     set(CPACK_GENERATOR "ZIP;NSIS;WIX")

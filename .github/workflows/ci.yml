@@ -99,7 +99,7 @@ jobs:
       - uses: actions/checkout@v5
       - name: Install Arch/CachyOS dependencies & build .pkg.tar.zst
         run: |
-          pacman -Syu --noconfirm base-devel cmake ninja pkgconf qt6-base qt6-declarative \
+          pacman -Syu --noconfirm base-devel git cmake ninja pkgconf qt6-base qt6-declarative \
             qt6-multimedia qt6-multimedia-ffmpeg mpv taglib sqlite hicolor-icon-theme
           useradd -m builder
           chown -R builder:builder .
@@ -350,7 +350,15 @@ jobs:
           brew install taglib mpv
       - name: Configure, Build & Test
         run: |
-          cmake -B build-mac -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          BREW_PREFIX="$(brew --prefix)"
+          MPV_PREFIX="$(brew --prefix mpv)"
+          export PKG_CONFIG_PATH="$MPV_PREFIX/lib/pkgconfig:$BREW_PREFIX/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+          cmake -B build-mac -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$BREW_PREFIX" \
+            -DDOBAR_ENABLE_MPV=ON \
+            -DMPV_INCLUDE_DIR="$MPV_PREFIX/include" \
+            -DMPV_LIBRARY="$MPV_PREFIX/lib/libmpv.dylib" \
+            -DBUILD_TESTING=ON
           cmake --build build-mac -j$(sysctl -n hw.ncpu)
           ctest --test-dir build-mac --output-on-failure
       - name: Bundle & Sign macOS .dmg
