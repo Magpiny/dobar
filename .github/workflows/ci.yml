@@ -293,6 +293,10 @@ jobs:
           $runtimeDir = (Resolve-Path dist-win).Path
           Remove-Item "$runtimeDir/dobar.exe" -Force
           cmake -B build-win -DDOBAR_WIN_RUNTIME_DIR="$runtimeDir"
+          $nsisDir = @("${env:ProgramFiles(x86)}\NSIS", "${env:ProgramFiles}\NSIS") |
+            Where-Object { Test-Path "$_\makensis.exe" } |
+            Select-Object -First 1
+          if ($nsisDir) { $env:PATH = "$nsisDir;$env:PATH" }
           $generators = @()
           if (Get-Command makensis -ErrorAction SilentlyContinue) { $generators += "NSIS" }
           if ((Get-Command wix -ErrorAction SilentlyContinue) -or (Get-Command candle -ErrorAction SilentlyContinue)) { $generators += "WIX" }

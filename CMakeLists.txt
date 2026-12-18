@@ -75,14 +75,14 @@ endif()
 
 if(PkgConfig_FOUND)
     pkg_check_modules(TAGLIB REQUIRED IMPORTED_TARGET taglib)
-    if(DOBAR_ENABLE_MPV)
-        pkg_check_modules(MPV QUIET IMPORTED_TARGET mpv)
+    if(DOBAR_ENABLE_MPV AND NOT (MPV_INCLUDE_DIR AND MPV_LIBRARY))
+        pkg_check_modules(MPV QUIET IMPORTED_TARGET GLOBAL mpv)
     endif()
 else()
     find_package(taglib REQUIRED)
 endif()
 
-# Cross-platform fallback for Windows MSVC / macOS without pkg-config mpv
+# Direct path / fallback for Windows MSVC, macOS Homebrew, or incomplete pkg-config mpv
 if(DOBAR_ENABLE_MPV AND NOT MPV_FOUND)
     find_path(MPV_INCLUDE_DIR NAMES mpv/client.h
         HINTS /opt/homebrew/include /usr/local/include
@@ -101,7 +101,7 @@ if(DOBAR_ENABLE_MPV AND NOT MPV_FOUND)
     endif()
 endif()
 
-# Guarantee PkgConfig::MPV always exposes the directory containing mpv/client.h
+# Guarantee PkgConfig::MPV exposes both headers and library even if pkg-config returned partial metadata
 if(MPV_FOUND AND TARGET PkgConfig::MPV)
     get_target_property(_mpv_inc PkgConfig::MPV INTERFACE_INCLUDE_DIRECTORIES)
     if(NOT _mpv_inc)
@@ -114,12 +114,28 @@ if(MPV_FOUND AND TARGET PkgConfig::MPV)
             )
         endif()
     endif()
+    get_target_property(_mpv_loc PkgConfig::MPV IMPORTED_LOCATION)
+    get_target_property(_mpv_libs PkgConfig::MPV INTERFACE_LINK_LIBRARIES)
+    if(NOT _mpv_loc AND NOT _mpv_libs)
+        find_library(MPV_LIBRARY NAMES mpv libmpv libmpv-2
+            HINTS /opt/homebrew/lib /usr/local/lib
+        )
+        if(MPV_LIBRARY)
+            set_property(TARGET PkgConfig::MPV APPEND PROPERTY
+                INTERFACE_LINK_LIBRARIES "${MPV_LIBRARY}"
+            )
+        endif()
+    endif()
 endif()
 
 if(MPV_FOUND)
     set(DOBAR_HAS_MPV 1)
     get_target_property(_mpv_final_inc PkgConfig::MPV INTERFACE_INCLUDE_DIRECTORIES)
-    message(STATUS "Dobar: libmpv ${MPV_VERSION} found (include: ${_mpv_final_inc}) — enabling LibMpvEngine primary backend")
+    get_target_property(_mpv_final_lib PkgConfig::MPV IMPORTED_LOCATION)
+    if(NOT _mpv_final_lib)
+        get_target_property(_mpv_final_lib PkgConfig::MPV INTERFACE_LINK_LIBRARIES)
+    endif()
+    message(STATUS "Dobar: libmpv ${MPV_VERSION} found (inc: ${_mpv_final_inc}, lib: ${_mpv_final_lib}) — enabling LibMpvEngine primary backend")
 else()
     set(DOBAR_HAS_MPV 0)
     message(STATUS "Dobar: libmpv not found — using QtMultimediaEngine backend")
