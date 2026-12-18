@@ -9,14 +9,18 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   # ===========================================================================
   # 1. Linux CI + ASan/UBSan Memory & Stress Tests
   # ===========================================================================
   linux-ci-asan:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v5
       - name: Install system dependencies
@@ -25,10 +29,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build pkg-config libsqlite3-dev libtag1-dev libmpv-dev \
             libgl1-mesa-dev libxkbcommon-dev libdbus-1-dev
-      - name: Install Qt 6.8
+      - name: Install Qt 6.12.1
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.2'
+          version: '6.12.1'
           modules: 'qtmultimedia'
           cache: true
       - name: Configure & Build (ASan + UBSan)
@@ -37,7 +41,7 @@ jobs:
         run: ctest --preset asan --output-on-failure
 
   # ===========================================================================
-  # 2. Linux AppImage (x86_64)
+  # 2. Linux AppImage (x86_64, built on Ubuntu 24.04 for broad glibc compatibility)
   # ===========================================================================
   linux-appimage:
     runs-on: ubuntu-24.04
@@ -50,11 +54,11 @@ jobs:
           sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
           sudo apt-get update
           sudo apt-get install -y ninja-build pkg-config libsqlite3-dev libtag1-dev libmpv-dev \
-            libgl1-mesa-dev libxkbcommon-dev libdbus-1-dev fuse libfuse2 patchelf desktop-file-utils
-      - name: Install Qt 6.8
+            libgl1-mesa-dev libxkbcommon-dev libdbus-1-dev patchelf desktop-file-utils
+      - name: Install Qt 6.12.1
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.2'
+          version: '6.12.1'
           modules: 'qtmultimedia'
           cache: true
       - name: Build & Install into AppDir
@@ -72,14 +76,15 @@ jobs:
           export QML_SOURCES_PATHS="$PWD/src/qml"
           export EXTRA_QT_PLUGINS="multimedia;sqldrivers;wayland-shell-integration;platforms"
           export APPIMAGE_EXTRACT_AND_RUN=1
+          export LDAI_OUTPUT="dobar-${{ github.ref_name }}-linux-x86_64.AppImage"
           ./linuxdeploy-x86_64.AppImage --appdir AppDir --plugin qt --output appimage \
             -d AppDir/usr/share/applications/org.magpiny.dobar.desktop \
             -i AppDir/usr/share/icons/hicolor/256x256/apps/org.magpiny.dobar.png
-          ls -lh *.AppImage
+          ls -lh "$LDAI_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: dobar-linux-appimage
-          path: "*.AppImage"
+          path: "dobar-${{ github.ref_name }}-linux-x86_64.AppImage"
 
   # ===========================================================================
   # 3. Arch / CachyOS Package (.pkg.tar.zst + PKGBUILD)
@@ -98,84 +103,126 @@ jobs:
             qt6-multimedia qt6-multimedia-ffmpeg mpv taglib sqlite hicolor-icon-theme
           useradd -m builder
           chown -R builder:builder .
+          su builder -c "git config --global --add safe.directory '*'"
           su builder -c "cd packaging/arch && makepkg -f --noconfirm"
-          cp packaging/arch/dobar-*.pkg.tar.zst .
+          PKG_FILE="$(ls packaging/arch/dobar-*.pkg.tar.zst | head -n1)"
+          cp "$PKG_FILE" "dobar-${{ github.ref_name }}-archlinux-x86_64.pkg.tar.zst"
           cp packaging/arch/PKGBUILD .
-          ls -lh dobar-*.pkg.tar.zst PKGBUILD
+          ls -lh "dobar-${{ github.ref_name }}-archlinux-x86_64.pkg.tar.zst" PKGBUILD
       - uses: actions/upload-artifact@v4
         with:
-          name: dobar-arch-cachyos
+          name: dobar-archlinux
           path: |
-            dobar-*.pkg.tar.zst
+            dobar-${{ github.ref_name }}-archlinux-x86_64.pkg.tar.zst
             PKGBUILD
 
   # ===========================================================================
-  # 3b. Linux Flatpak / Flathub Bundle (.flatpak)
+  # 3b. Linux Flatpak Bundle (.flatpak)
   # ===========================================================================
   linux-flatpak:
     runs-on: ubuntu-24.04
     needs: [ linux-ci-asan ]
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.8
-      options: --privileged
     steps:
       - uses: actions/checkout@v5
-      - name: Build Flatpak Bundle (org.magpiny.dobar)
-        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+      - name: Install flatpak & flatpak-builder
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - name: Cache flatpak-builder state
+        uses: actions/cache@v4
         with:
-          bundle: Dobar-linux-x86_64.flatpak
-          manifest-path: .flatpak-manifest.json
-          cache-key: flatpak-builder-${{ hashFiles('.flatpak-manifest.json') }}
-          upload-artifact: false
+          path: .flatpak-builder
+          key: flatpak-builder-${{ hashFiles('.flatpak-manifest.json') }}
+          restore-keys: flatpak-builder-
+      - name: Build Flatpak Bundle (org.magpiny.dobar)
+        run: |
+          flatpak-builder --user --install-deps-from=flathub --force-clean --disable-rofiles-fuse \
+            --default-branch=main --repo=repo flatpak_app .flatpak-manifest.json
+          flatpak build-bundle repo "dobar-${{ github.ref_name }}-linux-x86_64.flatpak" org.magpiny.dobar main \
+            --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+          ls -lh "dobar-${{ github.ref_name }}-linux-x86_64.flatpak"
       - uses: actions/upload-artifact@v4
         with:
           name: dobar-linux-flatpak
-          path: Dobar-linux-x86_64.flatpak
+          path: "dobar-${{ github.ref_name }}-linux-x86_64.flatpak"
 
   # ===========================================================================
-  # 4. Windows x64 (MSVC + Qt6 + libmpv-2.dll -> Portable .zip, NSIS .exe, WiX .msi)
+  # 4. Windows x64 & ARM64 (MSVC + Qt 6.12.1 + libmpv-2.dll)
   # ===========================================================================
   windows-ci:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+            qt_host: windows
+            qt_arch: win64_msvc2022_64
+            vcpkg_triplet: x64-windows
+            mpv_pattern: '^mpv-dev-x86_64-(?!v3).*\.7z$'
+            mpv_fallback: '^mpv-dev-x86_64.*\.7z$'
+            lib_machine: x64
+            require_installers: true
+          - arch: arm64
+            runner: windows-11-arm
+            qt_host: windows_arm64
+            qt_arch: win64_msvc2022_arm64
+            vcpkg_triplet: arm64-windows
+            mpv_pattern: '^mpv-dev-aarch64.*\.7z$'
+            mpv_fallback: '^mpv-dev-aarch64.*\.7z$'
+            lib_machine: arm64
+            require_installers: false
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
       - uses: ilammy/msvc-dev-cmd@v1
         with:
-          arch: x64
-      - name: Install Qt6
+          arch: ${{ matrix.arch }}
+      - name: Install Qt 6.12.1
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.2'
+          version: '6.12.1'
+          host: ${{ matrix.qt_host }}
+          arch: ${{ matrix.qt_arch }}
           modules: 'qtmultimedia'
           cache: true
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@8c3695d4a4e1ceabf6a74dc6c79681656dc6b74b'
       - name: Cache vcpkg packages
         uses: actions/cache@v4
         with:
           path: |
             C:/vcpkg/installed
             ${{ env.LOCALAPPDATA }}/vcpkg/archives
-          key: vcpkg-win-x64-sqlite3-taglib-v1
+          key: vcpkg-win-${{ matrix.arch }}-sqlite3fts5-taglib-v2
       - name: Install SQLite3 & TagLib via vcpkg
         shell: pwsh
         run: |
           $vcpkgRoot = if ($env:VCPKG_INSTALLATION_ROOT) { $env:VCPKG_INSTALLATION_ROOT } else { $env:VCPKG_ROOT }
-          & "$vcpkgRoot\vcpkg.exe" install sqlite3:x64-windows taglib:x64-windows
+          & "$vcpkgRoot\vcpkg.exe" install "sqlite3[fts5]:${{ matrix.vcpkg_triplet }}" "taglib:${{ matrix.vcpkg_triplet }}"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Cache libmpv Windows dev archive
         id: cache-mpv
         uses: actions/cache@v4
         with:
           path: mpv-win
-          key: mpv-win-x64-v1
+          key: mpv-win-${{ matrix.arch }}-v1
       - name: Download prebuilt libmpv-2.dll & generate MSVC import library
         if: steps.cache-mpv.outputs.cache-hit != 'true'
         shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest"
-          $asset = $release.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-(?!v3).*\.7z$' } | Select-Object -First 1
+          $headers = @{ Authorization = "Bearer $env:GITHUB_TOKEN" }
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest" -Headers $headers
+          $asset = $release.assets | Where-Object { $_.name -match '${{ matrix.mpv_pattern }}' } | Select-Object -First 1
           if (-not $asset) {
-            $asset = $release.assets | Where-Object { $_.name -match '^mpv-dev-x86_64.*\.7z$' } | Select-Object -First 1
+            $asset = $release.assets | Where-Object { $_.name -match '${{ matrix.mpv_fallback }}' } | Select-Object -First 1
+          }
+          if (-not $asset) {
+            throw "No matching libmpv asset found for ${{ matrix.arch }}"
           }
           New-Item -ItemType Directory -Force -Path mpv-win | Out-Null
           Invoke-WebRequest -Uri $asset.browser_download_url -OutFile mpv-win/mpv-dev.7z
@@ -190,7 +237,8 @@ jobs:
             }
             @("LIBRARY libmpv-2.dll", "EXPORTS") + $exports | Set-Content -Encoding Ascii mpv.def
           }
-          lib /def:mpv.def /name:libmpv-2.dll /out:mpv.lib /machine:x64
+          lib /def:mpv.def /name:libmpv-2.dll /out:mpv.lib /machine:${{ matrix.lib_machine }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
           Get-ChildItem mpv-win
       - name: Configure, Build & Test
@@ -201,6 +249,7 @@ jobs:
           $mpvRoot = (Resolve-Path mpv-win).Path
           cmake -B build-win -G Ninja -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_TOOLCHAIN_FILE="$vcpkgRoot/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET="${{ matrix.vcpkg_triplet }}" `
             -DDOBAR_ENABLE_MPV=ON `
             -DMPV_INCLUDE_DIR="$mpvRoot/include" `
             -DMPV_LIBRARY="$mpvRoot/mpv.lib" `
@@ -209,8 +258,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build-win
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # Deploy Qt6 + vcpkg + libmpv runtime DLLs directly beside test_dobar.exe (build-win/)
-          $vcpkgBin = "$vcpkgRoot\installed\x64-windows\bin"
+          $vcpkgBin = "$vcpkgRoot\installed\${{ matrix.vcpkg_triplet }}\bin"
           Copy-Item "$mpvRoot/libmpv-2.dll" build-win/ -Force
           if (Test-Path $vcpkgBin) {
             Copy-Item "$vcpkgBin\*.dll" build-win/ -Force -ErrorAction SilentlyContinue
@@ -219,24 +267,17 @@ jobs:
           Copy-Item "$qtBin\Qt6Test.dll" build-win/ -Force -ErrorAction SilentlyContinue
           $env:PATH = "$mpvRoot;$vcpkgBin;$qtBin;$env:PATH"
           windeployqt --release --force --no-translations build-win/test_dobar.exe
-          Write-Host "=== test_dobar.exe DLL dependents ==="
-          dumpbin /DEPENDENTS build-win/test_dobar.exe
-          Write-Host "=== Running test_dobar.exe directly ==="
-          & .\build-win\test_dobar.exe -v1
-          $exitCode = $LASTEXITCODE
-          if ($exitCode -ne 0) {
-            Write-Host ("test_dobar.exe exited with code {0} (0x{1:X8})" -f $exitCode, ($exitCode -band 0xFFFFFFFF))
-            exit $exitCode
-          }
           ctest --test-dir build-win --output-on-failure -V
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Deploy Qt6 Runtime & Build Portable ZIP, NSIS EXE & WiX MSI
+      - name: Deploy Qt6 Runtime & Build Packages
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $ver = "${{ github.ref_name }}"
+          $arch = "${{ matrix.arch }}"
           $vcpkgRoot = if ($env:VCPKG_INSTALLATION_ROOT) { $env:VCPKG_INSTALLATION_ROOT } else { $env:VCPKG_ROOT }
-          $vcpkgBin = "$vcpkgRoot\installed\x64-windows\bin"
+          $vcpkgBin = "$vcpkgRoot\installed\${{ matrix.vcpkg_triplet }}\bin"
           $mpvRoot = (Resolve-Path mpv-win).Path
           New-Item -ItemType Directory -Force -Path dist-win | Out-Null
           $dobarExe = if (Test-Path build-win/dobar.exe) { "build-win/dobar.exe" } else { "build-win/src/dobar.exe" }
@@ -246,81 +287,117 @@ jobs:
             Copy-Item "$vcpkgBin\*.dll" dist-win/ -Force -ErrorAction SilentlyContinue
           }
           windeployqt --release --qmldir src/qml dist-win/dobar.exe
-          Compress-Archive -Path dist-win/* -DestinationPath Dobar-windows-x64-portable.zip -Force
-          # Bundle deployed Qt6 runtime DLLs/QML plugins into NSIS .exe and WiX .msi installers too
+          Compress-Archive -Path dist-win/* -DestinationPath "dobar-$ver-windows-$arch-portable.zip" -Force
+
+          # Build NSIS .exe and WiX .msi installers
           $runtimeDir = (Resolve-Path dist-win).Path
           Remove-Item "$runtimeDir/dobar.exe" -Force
           cmake -B build-win -DDOBAR_WIN_RUNTIME_DIR="$runtimeDir"
-          Push-Location build-win
-          cpack -G "NSIS;WIX" -C Release
-          Pop-Location
-          Copy-Item build-win/Dobar-*.exe . -ErrorAction SilentlyContinue
-          Copy-Item build-win/Dobar-*.msi . -ErrorAction SilentlyContinue
-          Get-ChildItem Dobar-*
+          $generators = @()
+          if (Get-Command makensis -ErrorAction SilentlyContinue) { $generators += "NSIS" }
+          if ((Get-Command wix -ErrorAction SilentlyContinue) -or (Get-Command candle -ErrorAction SilentlyContinue)) { $generators += "WIX" }
+
+          if ($generators.Count -gt 0) {
+            Push-Location build-win
+            cpack -G ($generators -join ";") -C Release
+            $cpackExit = $LASTEXITCODE
+            Pop-Location
+            if ($cpackExit -ne 0 -and '${{ matrix.require_installers }}' -eq 'true') {
+              throw "CPack failed with exit code $cpackExit"
+            }
+            $exe = Get-ChildItem build-win -Filter "Dobar-*.exe" | Select-Object -First 1
+            $msi = Get-ChildItem build-win -Filter "Dobar-*.msi" | Select-Object -First 1
+            if ($exe) { Copy-Item $exe.FullName "dobar-$ver-windows-$arch-setup.exe" }
+            if ($msi) { Copy-Item $msi.FullName "dobar-$ver-windows-$arch.msi" }
+          }
+
+          if ('${{ matrix.require_installers }}' -eq 'true') {
+            if (-not (Test-Path "dobar-$ver-windows-$arch-setup.exe")) { throw "Missing NSIS .exe installer" }
+            if (-not (Test-Path "dobar-$ver-windows-$arch.msi")) { throw "Missing WiX .msi installer" }
+          }
+          Get-ChildItem "dobar-$ver-windows-$arch*"
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         with:
-          name: dobar-windows-x64
+          name: dobar-windows-${{ matrix.arch }}
           path: |
-            Dobar-windows-x64-portable.zip
-            Dobar-*.exe
-            Dobar-*.msi
+            dobar-${{ github.ref_name }}-windows-${{ matrix.arch }}-portable.zip
+            dobar-${{ github.ref_name }}-windows-${{ matrix.arch }}-setup.exe
+            dobar-${{ github.ref_name }}-windows-${{ matrix.arch }}.msi
+          if-no-files-found: ignore
 
   # ===========================================================================
-  # 5. macOS (.app & .dmg via macdeployqt)
+  # 5. macOS Apple Silicon (arm64 .app & .dmg)
   # ===========================================================================
   macos-ci:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - name: Install Qt 6.8 (prebuilt binary + cached)
+      - name: Install Qt 6.12.1 (prebuilt binary + cached)
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.8.2'
+          version: '6.12.1'
           modules: 'qtmultimedia'
           cache: true
-      - name: Install native dependencies (without upgrading preinstalled cmake/sqlite)
+      - name: Install native dependencies (Apple Silicon bottles)
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
           HOMEBREW_NO_INSTALL_UPGRADE: '1'
           HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
         run: |
-          # macOS SDK ships SQLite3 and runner pre-installs cmake, ninja, pkg-config.
-          # Only install taglib (and mpv if prebuilt bottle exists; fallback to QtMultimedia otherwise).
-          brew install taglib
-          brew install --force-bottle mpv || echo "No prebuilt mpv bottle on Intel macOS — using QtMultimedia backend"
+          brew install taglib mpv
       - name: Configure, Build & Test
         run: |
           cmake -B build-mac -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
           cmake --build build-mac -j$(sysctl -n hw.ncpu)
           ctest --test-dir build-mac --output-on-failure
-      - name: Bundle macOS .dmg via macdeployqt
+      - name: Bundle & Sign macOS .dmg
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         run: |
           DOBAR_APP="$(find build-mac -maxdepth 3 -name 'dobar.app' -type d | head -n1)"
-          macdeployqt "$DOBAR_APP" -qmldir=src/qml -dmg
-          mv "${DOBAR_APP%.app}.dmg" Dobar-macos.dmg
-          ls -lh Dobar-macos.dmg
+          macdeployqt "$DOBAR_APP" -qmldir=src/qml
+          codesign --force --deep --sign - "$DOBAR_APP"
+          echo "=== Linked libraries ==="
+          otool -L "$DOBAR_APP/Contents/MacOS/dobar"
+          hdiutil create -volname "Dobar" -srcfolder "$DOBAR_APP" -ov -format UDZO "dobar-${{ github.ref_name }}-macos-arm64.dmg"
+          ls -lh "dobar-${{ github.ref_name }}-macos-arm64.dmg"
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         with:
-          name: dobar-macos
-          path: Dobar-macos.dmg
+          name: dobar-macos-arm64
+          path: "dobar-${{ github.ref_name }}-macos-arm64.dmg"
 
   # ===========================================================================
-  # 6. Publish GitHub Release on v* Tags (publishes all passing platform builds)
+  # 6. Publish GitHub Release on v* Tags (gated on ASan/UBSan passing)
   # ===========================================================================
   release:
     runs-on: ubuntu-24.04
-    needs: [ linux-appimage, linux-arch-pkg, linux-flatpak, windows-ci, macos-ci ]
-    if: always() && startsWith(github.ref, 'refs/tags/v') && (needs.linux-appimage.result == 'success' || needs.linux-arch-pkg.result == 'success' || needs.linux-flatpak.result == 'success' || needs.windows-ci.result == 'success' || needs.macos-ci.result == 'success')
+    permissions:
+      contents: write
+    needs: [ linux-ci-asan, linux-appimage, linux-arch-pkg, linux-flatpak, windows-ci, macos-ci ]
+    if: >-
+      always() &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      needs.linux-ci-asan.result == 'success' &&
+      (
+        needs.linux-appimage.result == 'success' ||
+        needs.linux-arch-pkg.result == 'success' ||
+        needs.linux-flatpak.result == 'success' ||
+        needs.windows-ci.result == 'success' ||
+        needs.macos-ci.result == 'success'
+      )
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: release-artifacts
           merge-multiple: true
+      - name: Generate SHA256 Checksums
+        run: |
+          cd release-artifacts
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:

@@ -11,13 +11,13 @@
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "core/jthread_compat.hpp"
 #include "library/library_database.hpp"
 
 #include <QObject>
 #include <QStringList>
 
 #include <atomic>
-#include <thread>
 
 namespace dobar::library {
 
@@ -48,11 +48,11 @@ Q_SIGNALS:
     void scanCompleted(int total_tracks);
 
 private:
-    void RunScan(std::stop_token stop_token, QStringList folders);
+    void RunScan(core::stop_token stop_token, QStringList folders);
 
     LibraryDatabase *m_database {nullptr};
     QString m_cover_cache_dir;
-    std::jthread m_worker;
+    core::jthread m_worker;
     std::atomic<bool> m_scanning {false};
     std::atomic<int> m_scanned_count {0};
 };

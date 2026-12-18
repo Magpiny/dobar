@@ -100,7 +100,7 @@ void LibraryScanner::StartScan(const QStringList &folders) {
     m_scanned_count.store(0, std::memory_order_release);
     Q_EMIT scanningChanged();
 
-    m_worker = std::jthread([this, folders](std::stop_token st) {
+    m_worker = core::jthread([this, folders](core::stop_token st) {
         RunScan(std::move(st), folders);
     });
 }
@@ -182,7 +182,7 @@ TrackRecord LibraryScanner::ReadTrackMetadata(const QString &file_path, const QS
     return rec;
 }
 
-void LibraryScanner::RunScan(std::stop_token stop_token, QStringList folders) {
+void LibraryScanner::RunScan(core::stop_token stop_token, QStringList folders) {
     if (!m_database || !m_database->IsOpen()) {
         m_scanning.store(false, std::memory_order_release);
         QMetaObject::invokeMethod(this, "scanningChanged", Qt::QueuedConnection);

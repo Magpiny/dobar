@@ -10,6 +10,7 @@
 add_library(dobar_core STATIC
     core/app_info.hpp
     core/format_utils.hpp
+    core/jthread_compat.hpp
     core/i18n_manager.hpp
     core/i18n_manager.cpp
     core/string_pool.hpp
