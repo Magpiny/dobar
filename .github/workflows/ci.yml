@@ -241,6 +241,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
           Get-ChildItem mpv-win
+      - name: Generate Windows .ico icon
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --quiet pillow
+          python -c "from PIL import Image; img = Image.open('src/assets/dobar-icon.png').convert('RGBA'); img.save('src/assets/dobar.ico', format='ICO', sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])"
+          if (-not (Test-Path "src/assets/dobar.ico")) { throw "Failed to generate src/assets/dobar.ico" }
+          Get-Item src/assets/dobar.ico
       - name: Configure, Build & Test
         shell: pwsh
         run: |
@@ -361,6 +369,17 @@ jobs:
           HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
         run: |
           brew install taglib mpv
+      - name: Generate macOS .icns icon
+        run: |
+          mkdir -p dobar.iconset
+          for size in 16 32 128 256 512; do
+            sips -z $size $size src/assets/dobar-icon.png --out "dobar.iconset/icon_${size}x${size}.png" >/dev/null
+            size2=$((size * 2))
+            sips -z $size2 $size2 src/assets/dobar-icon.png --out "dobar.iconset/icon_${size}x${size}@2x.png" >/dev/null
+          done
+          iconutil -c icns dobar.iconset -o src/assets/dobar.icns
+          rm -rf dobar.iconset
+          ls -lh src/assets/dobar.icns
       - name: Configure, Build & Test
         run: |
           BREW_PREFIX="$(brew --prefix)"

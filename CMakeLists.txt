@@ -197,10 +197,26 @@ set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_BINARY_DIR}/LICENSE.txt")
 set(CPACK_PACKAGE_INSTALL_DIRECTORY "Dobar")
 if(WIN32)
     set(CPACK_GENERATOR "ZIP;NSIS;WIX")
+    set(CPACK_PACKAGE_EXECUTABLES "dobar" "Dobar")
+
     set(CPACK_NSIS_DISPLAY_NAME "Dobar Multimedia Player")
     set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
+    set(CPACK_NSIS_INSTALLED_ICON_NAME "bin\\\\dobar.exe")
+    set(CPACK_NSIS_CREATE_ICONS_EXTRA
+        "CreateShortCut '$DESKTOP\\\\Dobar.lnk' '$INSTDIR\\\\bin\\\\dobar.exe'"
+    )
+    set(CPACK_NSIS_DELETE_ICONS_EXTRA
+        "Delete '$DESKTOP\\\\Dobar.lnk'"
+    )
+
     set(CPACK_WIX_UPGRADE_GUID "8F4E2D1A-9C3B-4A7E-B61F-2E8D5C4A9B01")
     set(CPACK_WIX_PRODUCT_GUID "D2A7C5E8-4B1F-4E9A-8D3C-7A6B5C4D3E2F")
+
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/assets/dobar.ico")
+        set(CPACK_NSIS_MUI_ICON "${CMAKE_CURRENT_SOURCE_DIR}/src/assets/dobar.ico")
+        set(CPACK_NSIS_MUI_UNIICON "${CMAKE_CURRENT_SOURCE_DIR}/src/assets/dobar.ico")
+        set(CPACK_WIX_PRODUCT_ICON "${CMAKE_CURRENT_SOURCE_DIR}/src/assets/dobar.ico")
+    endif()
 endif()
 include(CPack)
 

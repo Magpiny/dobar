@@ -99,6 +99,23 @@ qt_add_executable(dobar
     main.cpp
 )
 
+if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/dobar.ico")
+    target_sources(dobar PRIVATE dobar.rc)
+endif()
+
+if(APPLE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/dobar.icns")
+    set(DOBAR_MACOS_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/dobar.icns")
+    set_source_files_properties("${DOBAR_MACOS_ICON}" PROPERTIES
+        MACOSX_PACKAGE_LOCATION "Resources"
+    )
+    target_sources(dobar PRIVATE "${DOBAR_MACOS_ICON}")
+    set_target_properties(dobar PROPERTIES
+        MACOSX_BUNDLE_ICON_FILE "dobar.icns"
+        MACOSX_BUNDLE_BUNDLE_NAME "Dobar"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "org.magpiny.dobar"
+    )
+endif()
+
 qt_add_resources(dobar "dobar_assets"
     PREFIX "/"
     FILES
