@@ -368,7 +368,7 @@ jobs:
           HOMEBREW_NO_INSTALL_UPGRADE: '1'
           HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
         run: |
-          brew install taglib mpv
+          brew install taglib mpv dylibbundler
       - name: Generate macOS .icns icon
         run: |
           mkdir -p dobar.iconset
@@ -393,15 +393,39 @@ jobs:
             -DBUILD_TESTING=ON
           cmake --build build-mac -j$(sysctl -n hw.ncpu)
           ctest --test-dir build-mac --output-on-failure
-      - name: Bundle & Sign macOS .dmg
+      - name: Bundle, Harden & Sign macOS .dmg
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         run: |
+          BREW_PREFIX="$(brew --prefix)"
           DOBAR_APP="$(find build-mac -maxdepth 3 -name 'dobar.app' -type d | head -n1)"
+
+          # 1. Bundle all Homebrew dylibs (libmpv, taglib, FFmpeg, etc.) into Contents/Frameworks
+          dylibbundler -cd -of -b -ns \
+            -x "$DOBAR_APP/Contents/MacOS/dobar" \
+            -d "$DOBAR_APP/Contents/Frameworks/" \
+            -p "@executable_path/../Frameworks/" \
+            -s "$BREW_PREFIX/lib"
+
+          # 2. Deploy Qt6 frameworks and QML plugins
           macdeployqt "$DOBAR_APP" -qmldir=src/qml
+
+          # 3. Ad-hoc sign the fully assembled bundle
           codesign --force --deep --sign - "$DOBAR_APP"
-          echo "=== Linked libraries ==="
+
+          # 4. Audit for any leaked Homebrew paths
+          echo "=== Linked libraries (dobar) ==="
           otool -L "$DOBAR_APP/Contents/MacOS/dobar"
-          hdiutil create -volname "Dobar" -srcfolder "$DOBAR_APP" -ov -format UDZO "dobar-${{ github.ref_name }}-macos-arm64.dmg"
+          if otool -L "$DOBAR_APP/Contents/MacOS/dobar" "$DOBAR_APP"/Contents/Frameworks/*.dylib 2>/dev/null | grep -E "/opt/homebrew|/usr/local"; then
+            echo "ERROR: Leaked Homebrew library reference detected!"
+            exit 1
+          fi
+
+          # 5. Stage .app + Applications symlink into a drag-and-drop .dmg
+          rm -rf dmg-stage
+          mkdir -p dmg-stage
+          cp -R "$DOBAR_APP" dmg-stage/
+          ln -s /Applications dmg-stage/Applications
+          hdiutil create -volname "Dobar" -srcfolder dmg-stage -ov -format UDZO "dobar-${{ github.ref_name }}-macos-arm64.dmg"
           ls -lh "dobar-${{ github.ref_name }}-macos-arm64.dmg"
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
