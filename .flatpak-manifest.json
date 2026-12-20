@@ -118,13 +118,13 @@
                 "-Ddvdnav=disabled",
                 "-Dcdda=disabled",
                 "-Dtests=false",
-                "-Dwayland=enabled",
-                "-Dx11=enabled",
-                "-Degl=enabled",
+                "-Dx11=disabled",
                 "-Dgl=enabled",
-                "-Dvaapi=enabled",
-                "-Dpipewire=enabled",
-                "-Dpulse=enabled"
+                "-Degl=auto",
+                "-Dwayland=auto",
+                "-Dvaapi=auto",
+                "-Dpipewire=auto",
+                "-Dpulse=auto"
             ],
             "sources": [
                 {

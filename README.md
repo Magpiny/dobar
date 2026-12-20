@@ -7,7 +7,7 @@
 **A fast, free, open-source cross-platform Music Library, Video & IPTV Player for Linux, Windows, and macOS.**
 
 [![CI](https://github.com/Magpiny/dobar/actions/workflows/ci.yml/badge.svg)](https://github.com/Magpiny/dobar/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/Version-1.1.0-2DE2E6.svg)](https://github.com/Magpiny/dobar/releases)
+[![Version](https://img.shields.io/badge/Version-1.1.3-2DE2E6.svg)](https://github.com/Magpiny/dobar/releases)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-2DE2E6.svg)](LICENSE)
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-D946EF.svg)](#tech-stack--acknowledgments)
 [![Qt 6](https://img.shields.io/badge/UI-Qt%206-FF7B54.svg)](#tech-stack--acknowledgments)

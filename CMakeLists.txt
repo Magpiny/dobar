@@ -10,7 +10,7 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(Dobar
-    VERSION 1.1.0
+    VERSION 1.1.3
     DESCRIPTION "Lightweight cross-platform Music Library & Video Player"
     HOMEPAGE_URL "https://github.com/Magpiny/dobar"
     LANGUAGES CXX
