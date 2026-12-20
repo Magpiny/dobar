@@ -66,6 +66,54 @@
             ]
         },
         {
+            "name": "libass",
+            "config-opts": [
+                "--disable-static",
+                "--disable-require-system-font-provider"
+            ],
+            "cleanup": [
+                "/include",
+                "/lib/pkgconfig",
+                "*.la"
+            ],
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://github.com/libass/libass/releases/download/0.17.3/libass-0.17.3.tar.xz",
+                    "sha256": "eae425da50f0015c21f7b3a9c7262a910f0218af469e22e2931462fed3c50959"
+                }
+            ]
+        },
+        {
+            "name": "libplacebo",
+            "buildsystem": "meson",
+            "config-opts": [
+                "-Ddemos=false",
+                "-Dtests=false",
+                "-Dopengl=enabled",
+                "-Dvulkan=disabled",
+                "-Dshaderc=disabled",
+                "-Dglslang=disabled",
+                "-Dd3d11=disabled",
+                "-Dlcms=disabled",
+                "-Dlibdovi=disabled",
+                "-Dxxhash=disabled",
+                "-Dunwind=disabled"
+            ],
+            "cleanup": [
+                "/include",
+                "/lib/pkgconfig",
+                "*.a"
+            ],
+            "sources": [
+                {
+                    "type": "git",
+                    "url": "https://github.com/haasn/libplacebo.git",
+                    "tag": "v7.349.0"
+                }
+            ]
+        },
+        {
             "name": "mpv",
             "buildsystem": "meson",
             "config-opts": [
