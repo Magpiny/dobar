@@ -19,6 +19,14 @@
         "--own-name=org.mpris.MediaPlayer2.dobar",
         "--own-name=org.mpris.MediaPlayer2.dobar.*"
     ],
+    "cleanup": [
+        "/include",
+        "/lib/pkgconfig",
+        "/lib/cmake",
+        "/share/doc",
+        "*.a",
+        "*.la"
+    ],
     "modules": [
         {
             "name": "utfcpp",
@@ -27,11 +35,6 @@
                 "-DCMAKE_BUILD_TYPE=Release",
                 "-DUTF8_TESTS=OFF",
                 "-DUTF8_SAMPLES=OFF"
-            ],
-            "cleanup": [
-                "/include",
-                "/lib/cmake",
-                "/share"
             ],
             "sources": [
                 {
@@ -46,16 +49,13 @@
             "buildsystem": "cmake-ninja",
             "config-opts": [
                 "-DCMAKE_BUILD_TYPE=Release",
+                "-DCMAKE_INSTALL_LIBDIR=lib",
                 "-DBUILD_SHARED_LIBS=ON",
                 "-DBUILD_TESTING=OFF",
                 "-DWITH_ZLIB=ON"
             ],
             "cleanup": [
-                "/bin",
-                "/include",
-                "/lib/pkgconfig",
-                "*.a",
-                "*.la"
+                "/bin"
             ],
             "sources": [
                 {
@@ -68,13 +68,9 @@
         {
             "name": "libass",
             "config-opts": [
+                "--libdir=/app/lib",
                 "--disable-static",
                 "--disable-require-system-font-provider"
-            ],
-            "cleanup": [
-                "/include",
-                "/lib/pkgconfig",
-                "*.la"
             ],
             "sources": [
                 {
@@ -88,6 +84,7 @@
             "name": "libplacebo",
             "buildsystem": "meson",
             "config-opts": [
+                "--libdir=lib",
                 "-Ddemos=false",
                 "-Dtests=false",
                 "-Dopengl=enabled",
@@ -99,11 +96,6 @@
                 "-Dlibdovi=disabled",
                 "-Dxxhash=disabled",
                 "-Dunwind=disabled"
-            ],
-            "cleanup": [
-                "/include",
-                "/lib/pkgconfig",
-                "*.a"
             ],
             "sources": [
                 {
@@ -117,6 +109,7 @@
             "name": "mpv",
             "buildsystem": "meson",
             "config-opts": [
+                "--libdir=lib",
                 "-Dlibmpv=true",
                 "-Dcplayer=false",
                 "-Dmanpage-build=disabled",
@@ -132,12 +125,6 @@
                 "-Dvaapi=enabled",
                 "-Dpipewire=enabled",
                 "-Dpulse=enabled"
-            ],
-            "cleanup": [
-                "/include",
-                "/lib/pkgconfig",
-                "/share/doc",
-                "*.a"
             ],
             "sources": [
                 {
