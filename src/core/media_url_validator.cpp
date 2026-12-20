@@ -91,7 +91,11 @@ std::expected<QUrl, UrlValidationError> validate_media_url(const QUrl &url,
         }
 
         std::error_code ec;
+#ifdef Q_OS_WIN
+        const std::filesystem::path fs_path(local_path.toStdWString());
+#else
         const std::filesystem::path fs_path(local_path.toStdString());
+#endif
         const auto status = std::filesystem::status(fs_path, ec);
 
         if (!ec && std::filesystem::exists(status)) {
@@ -103,7 +107,11 @@ std::expected<QUrl, UrlValidationError> validate_media_url(const QUrl &url,
             }
             const auto canonical = std::filesystem::weakly_canonical(fs_path, ec);
             if (!ec) {
+#ifdef Q_OS_WIN
+                return QUrl::fromLocalFile(QString::fromStdWString(canonical.wstring()));
+#else
                 return QUrl::fromLocalFile(QString::fromStdString(canonical.string()));
+#endif
             }
         } else if (require_local_exists) {
             return std::unexpected(UrlValidationError::FILE_NOT_FOUND);

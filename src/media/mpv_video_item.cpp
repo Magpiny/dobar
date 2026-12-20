@@ -15,6 +15,7 @@
 
 #include "media/mpv_engine.hpp"
 
+#include <QGuiApplication>
 #include <QMetaObject>
 #include <QOpenGLContext>
 #include <QOpenGLFramebufferObject>
@@ -23,6 +24,7 @@
 #include <QQuickWindow>
 
 #include <atomic>
+#include <vector>
 
 #include <mpv/render_gl.h>
 
@@ -43,10 +45,16 @@ void *get_proc_address_mpv(void * /*ctx*/, const char *name) {
 
 class MpvRenderer final : public QQuickFramebufferObject::Renderer {
 public:
-    explicit MpvRenderer(MpvVideoItem *item, mpv_handle *mpv, MpvEngine *engine)
+    explicit MpvRenderer(MpvVideoItem *item,
+                         mpv_handle *mpv,
+                         MpvEngine *engine,
+                         void *wl_display,
+                         void *x11_display)
         : m_item(item)
         , m_mpv(mpv)
-        , m_engine(engine) {}
+        , m_engine(engine)
+        , m_wl_display(wl_display)
+        , m_x11_display(x11_display) {}
 
     ~MpvRenderer() override {
         if (m_engine) {
@@ -65,12 +73,19 @@ public:
                 .get_proc_address = &get_proc_address_mpv,
                 .get_proc_address_ctx = nullptr,
             };
-            mpv_render_param params[] = {
-                {MPV_RENDER_PARAM_API_TYPE, const_cast<char *>(MPV_RENDER_API_TYPE_OPENGL)},
-                {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init},
-                {MPV_RENDER_PARAM_INVALID, nullptr},
-            };
-            if (mpv_render_context_create(&m_render_ctx, m_mpv, params) >= 0) {
+            std::vector<mpv_render_param> params;
+            params.reserve(5);
+            params.push_back({MPV_RENDER_PARAM_API_TYPE, const_cast<char *>(MPV_RENDER_API_TYPE_OPENGL)});
+            params.push_back({MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init});
+            // Pass native Wayland / X11 display so Mesa VA-API activates true zero-copy EGL/DMA-BUF GPU decode
+            if (m_wl_display) {
+                params.push_back({MPV_RENDER_PARAM_WL_DISPLAY, m_wl_display});
+            } else if (m_x11_display) {
+                params.push_back({MPV_RENDER_PARAM_X11_DISPLAY, m_x11_display});
+            }
+            params.push_back({MPV_RENDER_PARAM_INVALID, nullptr});
+
+            if (mpv_render_context_create(&m_render_ctx, m_mpv, params.data()) >= 0) {
                 mpv_render_context_set_update_callback(m_render_ctx, &MpvRenderer::OnUpdate, this);
                 if (m_engine) {
                     QMetaObject::invokeMethod(m_engine, "NotifyRenderContextReady", Qt::QueuedConnection);
@@ -125,6 +140,8 @@ private:
     QPointer<MpvVideoItem> m_item;
     mpv_handle *m_mpv {nullptr};
     QPointer<MpvEngine> m_engine;
+    void *m_wl_display {nullptr};
+    void *m_x11_display {nullptr};
     mpv_render_context *m_render_ctx {nullptr};
     std::atomic<bool> m_update_pending {false};
 };
@@ -138,7 +155,26 @@ MpvVideoItem::MpvVideoItem(QQuickItem *parent)
 }
 
 QQuickFramebufferObject::Renderer *MpvVideoItem::createRenderer() const {
-    return new MpvRenderer(const_cast<MpvVideoItem *>(this), s_shared_mpv_handle, s_shared_mpv_engine);
+    void *wl_display = nullptr;
+    void *x11_display = nullptr;
+    if (auto *gui_app = qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
+#if defined(Q_OS_UNIX) && !defined(Q_OS_DARWIN)
+#if QT_CONFIG(wayland)
+        if (auto *wl = gui_app->nativeInterface<QNativeInterface::QWaylandApplication>()) {
+            wl_display = wl->display();
+        }
+#endif
+#if QT_CONFIG(xcb)
+        if (!wl_display) {
+            if (auto *x11 = gui_app->nativeInterface<QNativeInterface::QX11Application>()) {
+                x11_display = x11->display();
+            }
+        }
+#endif
+#endif
+    }
+    return new MpvRenderer(
+        const_cast<MpvVideoItem *>(this), s_shared_mpv_handle, s_shared_mpv_engine, wl_display, x11_display);
 }
 
 void MpvVideoItem::geometryChange(const QRectF &new_geometry, const QRectF &old_geometry) {

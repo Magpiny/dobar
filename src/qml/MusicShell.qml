@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Controls as QQC2
+import QtQuick.Dialogs as Dialogs
 import QtQuick.Layouts
 import QtQuick.Window
 
@@ -11,10 +12,12 @@ Rectangle {
     color: MdlTheme.canvas
 
     // "focused" = Elisa Party / Now-Playing Ambient View (Screenshot 1)
-    // "library" = Full 3-pane Library Browser (Albums / Artists / Tracks / Search)
+    // "library" = Full 3-pane Library Browser (Elisa Sidebar + Views)
     property string viewMode: "focused"
     property string focusedTab: "lyrics"       // "playlist" | "lyrics"
-    property string librarySection: "tracks"   // "albums" | "artists" | "tracks"
+    property string librarySection: "tracks"   // "recent" | "frequent" | "albums" | "artists" | "tracks" | "files" | "radio" | "genre"
+    property bool showOnlineRadio: false
+    property var editingStationId: 0
 
     Shortcut {
         sequence: "Ctrl+K"
@@ -39,9 +42,9 @@ Rectangle {
         anchors.fill: parent
         visible: root.viewMode === "focused"
         gradient: Gradient {
-            GradientStop { position: 0.0; color: Qt.alpha(MdlTheme.canvas, Dobar.ambientBackdropUrl.length > 0 ? 0.48 : 0.95) }
-            GradientStop { position: 0.5; color: Qt.alpha(MdlTheme.canvas, Dobar.ambientBackdropUrl.length > 0 ? 0.36 : 0.98) }
-            GradientStop { position: 1.0; color: Qt.alpha(MdlTheme.canvas, Dobar.ambientBackdropUrl.length > 0 ? 0.62 : 1.0) }
+            GradientStop { position: 0.0; color: Qt.alpha(MdlTheme.canvas, Dobar.ambientBackdropUrl.length > 0 ? 0.58 : 0.95) }
+            GradientStop { position: 0.5; color: Qt.alpha(MdlTheme.canvas, Dobar.ambientBackdropUrl.length > 0 ? 0.50 : 0.98) }
+            GradientStop { position: 1.0; color: Qt.alpha(MdlTheme.canvas, Dobar.ambientBackdropUrl.length > 0 ? 0.72 : 1.0) }
         }
     }
 
@@ -194,21 +197,13 @@ Rectangle {
 
                     Item { Layout.fillWidth: true }
 
-                    MdlButton { text: "Open"; compact: true; variant: "secondary"; onClicked: appWindow.openFilePicker() }
-                    MdlButton { text: "EQ"; compact: true; variant: "secondary"; active: Dobar.settings.eqPreset !== "Flat"; onClicked: appWindow.openEqualizer() }
-                    MdlButton { text: "DAC"; compact: true; variant: "secondary"; onClicked: appWindow.openAudioDevices() }
-                    MdlButton { text: "Mini"; compact: true; variant: "ghost"; active: Dobar.miniPlayerOpen; onClicked: Dobar.miniPlayerOpen = !Dobar.miniPlayerOpen }
-                    MdlButton { text: I18n.tr("about", I18n.rev); compact: true; variant: "ghost"; onClicked: appWindow.openAbout() }
-                    MdlButton { text: I18n.tr("settings", I18n.rev); compact: true; variant: "ghost"; onClicked: appWindow.openSettings() }
                     MdlButton {
-                        iconName: "power"
-                        tooltipText: "Quit Dobar (Ctrl+Q)"
+                        id: libraryOverflowBtn
+                        iconName: "menu"
+                        tooltipText: I18n.tr("more_options", I18n.rev)
                         compact: true
                         variant: "ghost"
-                        onClicked: {
-                            appWindow.persistCurrentGeometry()
-                            Dobar.quitApplication()
-                        }
+                        onClicked: libraryOverflowMenu.visible ? libraryOverflowMenu.close() : libraryOverflowMenu.open()
                     }
                 }
 
@@ -448,7 +443,7 @@ Rectangle {
         }
 
         // =====================================================================
-        // MODE 2: FULL LIBRARY BROWSER (Albums / Artists / Tracks)
+        // MODE 2: FULL LIBRARY BROWSER (Elisa Sidebar + Views)
         // =====================================================================
         RowLayout {
             Layout.fillWidth: true
@@ -456,48 +451,195 @@ Rectangle {
             visible: root.viewMode === "library"
             spacing: 0
 
-            // Left Navigation Rail
+            // Elisa-Style Left Navigation Sidebar
             Rectangle {
-                Layout.preferredWidth: 196
+                Layout.preferredWidth: 236
                 Layout.fillHeight: true
                 color: MdlTheme.surface
 
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.margins: MdlTheme.space3
-                    spacing: MdlTheme.space1
+                    anchors.margins: MdlTheme.space2
+                    spacing: 2
 
-                    Repeater {
-                        model: [
-                            { id: "albums", label: "Albums (" + Dobar.totalAlbums + ")" },
-                            { id: "artists", label: "Artists (" + Dobar.totalArtists + ")" },
-                            { id: "tracks", label: "All Tracks (" + Dobar.totalTracks + ")" }
-                        ]
-                        delegate: MdlButton {
-                            required property var modelData
-                            Layout.fillWidth: true
-                            text: modelData.label
-                            variant: "ghost"
-                            active: root.librarySection === modelData.id
-                            onClicked: {
-                                root.librarySection = modelData.id
-                                if (modelData.id === "tracks") {
-                                    Dobar.clearLibraryFilters()
+                    Flickable {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        contentWidth: width
+                        contentHeight: sidebarCol.implicitHeight
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+
+                        QQC2.ScrollBar.vertical: QQC2.ScrollBar { policy: QQC2.ScrollBar.AsNeeded }
+
+                        ColumnLayout {
+                            id: sidebarCol
+                            width: parent.width
+                            spacing: 2
+
+                            // Primary Elisa Navigation Items
+                            Repeater {
+                                model: [
+                                    { id: "now_playing", icon: "now-playing", label: "Now Playing" },
+                                    { id: "recent",      icon: "recent",      label: "Recently Played" },
+                                    { id: "frequent",    icon: "frequent",    label: "Frequently Played" },
+                                    { id: "albums",      icon: "albums",      label: "Albums" },
+                                    { id: "artists",     icon: "artists",     label: "Artists" },
+                                    { id: "tracks",      icon: "tracks",      label: "Tracks" },
+                                    { id: "files",       icon: "folder-open", label: "Files" },
+                                    { id: "radio",       icon: "radio",       label: "Radio Stations" }
+                                ]
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property bool isSelected: root.librarySection === modelData.id
+
+                                    Layout.fillWidth: true
+                                    height: 36
+                                    radius: MdlTheme.radiusSm
+                                    color: isSelected
+                                        ? Qt.alpha(MdlTheme.accent, 0.24)
+                                        : (navHover.hovered ? Qt.alpha(MdlTheme.surfaceHover, 0.85) : "transparent")
+                                    border.width: isSelected ? 1 : 0
+                                    border.color: Qt.alpha(MdlTheme.accent, 0.65)
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: MdlTheme.space3
+                                        anchors.rightMargin: MdlTheme.space3
+                                        spacing: MdlTheme.space3
+
+                                        MdlIcon {
+                                            name: modelData.icon
+                                            iconSize: 16
+                                            color: isSelected ? MdlTheme.accent : MdlTheme.textMuted
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: modelData.label
+                                            font.pixelSize: 13
+                                            font.weight: isSelected ? Font.DemiBold : Font.Normal
+                                            color: isSelected ? MdlTheme.textPrimary : MdlTheme.textPrimary
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+
+                                    HoverHandler { id: navHover; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler {
+                                        onTapped: {
+                                            if (modelData.id === "now_playing") {
+                                                root.viewMode = "focused"
+                                                return
+                                            }
+                                            root.librarySection = modelData.id
+                                            if (modelData.id === "recent") {
+                                                Dobar.setTrackListMode("recent")
+                                            } else if (modelData.id === "frequent") {
+                                                Dobar.setTrackListMode("frequent")
+                                            } else if (modelData.id === "tracks") {
+                                                Dobar.setTrackListMode("all")
+                                            } else if (modelData.id === "files") {
+                                                Dobar.browseDirectory(Dobar.currentBrowseDir)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Genres Section Divider (Elisa Style)
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.topMargin: MdlTheme.space3
+                                Layout.bottomMargin: MdlTheme.space1
+                                Layout.leftMargin: MdlTheme.space2
+                                Layout.rightMargin: MdlTheme.space2
+                                spacing: MdlTheme.space2
+
+                                Text {
+                                    text: "Genres"
+                                    font.pixelSize: 12
+                                    font.weight: Font.DemiBold
+                                    color: MdlTheme.textMuted
+                                }
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    height: 1
+                                    color: MdlTheme.border
+                                }
+                            }
+
+                            Text {
+                                visible: Dobar.genres.length === 0
+                                Layout.leftMargin: MdlTheme.space3
+                                text: "No genres indexed yet"
+                                font.pixelSize: 11
+                                color: MdlTheme.textMuted
+                            }
+
+                            Repeater {
+                                model: Dobar.genres
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property bool isSelected: root.librarySection === "genre" && Dobar.activeGenre === modelData.name
+
+                                    Layout.fillWidth: true
+                                    height: 34
+                                    radius: MdlTheme.radiusSm
+                                    color: isSelected
+                                        ? Qt.alpha(MdlTheme.accent, 0.24)
+                                        : (gHover.hovered ? Qt.alpha(MdlTheme.surfaceHover, 0.85) : "transparent")
+                                    border.width: isSelected ? 1 : 0
+                                    border.color: Qt.alpha(MdlTheme.accent, 0.65)
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: MdlTheme.space3
+                                        anchors.rightMargin: MdlTheme.space3
+                                        spacing: MdlTheme.space2
+
+                                        MdlIcon {
+                                            name: "genre-star"
+                                            iconSize: 15
+                                            color: isSelected ? MdlTheme.accent : MdlTheme.textMuted
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: modelData.name
+                                            font.pixelSize: 12
+                                            font.weight: isSelected ? Font.DemiBold : Font.Normal
+                                            color: MdlTheme.textPrimary
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            text: modelData.trackCount.toString()
+                                            font.pixelSize: 10
+                                            font.family: "monospace"
+                                            color: MdlTheme.textMuted
+                                        }
+                                    }
+
+                                    HoverHandler { id: gHover; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler {
+                                        onTapped: {
+                                            root.librarySection = "genre"
+                                            Dobar.filterByGenre(modelData.name)
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
 
-                    Item { Layout.fillHeight: true }
                     Rectangle { Layout.fillWidth: true; height: 1; color: MdlTheme.border }
 
                     Text {
+                        Layout.leftMargin: MdlTheme.space2
                         text: Dobar.scanner.scanning
                               ? ("Indexing… " + Dobar.scanner.scannedCount)
-                              : (Dobar.totalTracks + " tracks ready")
+                              : (Dobar.totalTracks + (Dobar.totalTracks === 1 ? " track" : " tracks")
+                                 + " · " + Dobar.totalAlbums + (Dobar.totalAlbums === 1 ? " album" : " albums"))
                         font.pixelSize: 11
                         color: MdlTheme.textMuted
-                        Layout.topMargin: MdlTheme.space2
+                        Layout.topMargin: MdlTheme.space1
                     }
                     MdlButton {
                         Layout.fillWidth: true
@@ -662,78 +804,609 @@ Rectangle {
                     }
                 }
 
-                ListView {
+                // Tracks / Recently Played / Frequently Played / Genre View
+                ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: MdlTheme.space4
                     visible: root.librarySection === "tracks"
-                    clip: true
-                    spacing: 2
-                    model: Dobar.trackModel
+                          || root.librarySection === "recent"
+                          || root.librarySection === "frequent"
+                          || root.librarySection === "genre"
+                    spacing: MdlTheme.space2
 
-                    delegate: Rectangle {
-                        required property int index
-                        required property string title
-                        required property string artist
-                        required property string album
-                        required property string durationText
-                        required property string audioBadge
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: MdlTheme.space3
 
-                        width: ListView.view.width
-                        height: 44
-                        radius: MdlTheme.radiusSm
-                        color: trkHover.hovered ? MdlTheme.surfaceElev : "transparent"
+                        Text {
+                            text: root.librarySection === "recent" ? "Recently Played"
+                                : root.librarySection === "frequent" ? "Frequently Played"
+                                : root.librarySection === "genre" ? ("Genre: " + Dobar.activeGenre)
+                                : "All Tracks"
+                            font.family: MdlTheme.displayFont
+                            font.pixelSize: 16
+                            font.weight: Font.Bold
+                            color: MdlTheme.textPrimary
+                        }
+                        Text {
+                            text: "(" + Dobar.trackModel.count + ")"
+                            font.pixelSize: 12
+                            font.family: "monospace"
+                            color: MdlTheme.textMuted
+                        }
+                        Item { Layout.fillWidth: true }
+                        MdlButton {
+                            visible: Dobar.trackModel.count > 0
+                            text: "Play All"
+                            compact: true
+                            variant: "primary"
+                            onClicked: {
+                                Dobar.playTrackAt(0)
+                                root.viewMode = "focused"
+                            }
+                        }
+                    }
 
-                        RowLayout {
+                    Text {
+                        visible: Dobar.trackModel.count === 0
+                        Layout.topMargin: MdlTheme.space4
+                        text: root.librarySection === "recent" || root.librarySection === "frequent"
+                              ? "Play some tracks from your library and they will appear here automatically."
+                              : "No matching tracks found."
+                        font.pixelSize: 13
+                        color: MdlTheme.textMuted
+                    }
+
+                    ListView {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        spacing: 2
+                        model: Dobar.trackModel
+
+                        QQC2.ScrollBar.vertical: QQC2.ScrollBar { policy: QQC2.ScrollBar.AsNeeded }
+
+                        delegate: Rectangle {
+                            required property int index
+                            required property string title
+                            required property string artist
+                            required property string album
+                            required property string durationText
+                            required property string audioBadge
+                            required property int playCount
+
+                            width: ListView.view.width
+                            height: 44
+                            radius: MdlTheme.radiusSm
+                            color: trkHover.hovered ? MdlTheme.surfaceElev : "transparent"
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: MdlTheme.space3
+                                anchors.rightMargin: MdlTheme.space3
+                                spacing: MdlTheme.space3
+
+                                Text {
+                                    text: (index + 1).toString()
+                                    font.pixelSize: 12
+                                    font.family: "monospace"
+                                    color: MdlTheme.textMuted
+                                    Layout.preferredWidth: 32
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 1
+                                    Text {
+                                        text: title
+                                        font.pixelSize: 13
+                                        font.weight: Font.Medium
+                                        color: MdlTheme.textPrimary
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                    Text {
+                                        text: artist + " — " + album
+                                        font.pixelSize: 11
+                                        color: MdlTheme.textMuted
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                }
+                                Text {
+                                    visible: root.librarySection === "frequent" && playCount > 0
+                                    text: playCount + "×"
+                                    font.pixelSize: 11
+                                    font.family: "monospace"
+                                    font.weight: Font.Bold
+                                    color: MdlTheme.accent
+                                }
+                                Text {
+                                    text: audioBadge
+                                    font.pixelSize: 10
+                                    font.family: "monospace"
+                                    color: MdlTheme.textMuted
+                                }
+                                Text {
+                                    text: durationText
+                                    font.pixelSize: 12
+                                    font.family: "monospace"
+                                    color: MdlTheme.textMuted
+                                }
+                            }
+
+                            HoverHandler { id: trkHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler {
+                                onTapped: {
+                                    Dobar.playTrackAt(index)
+                                    root.viewMode = "focused"
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Files Browser View (Music Folders, Home, External USB/HDD Drives)
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: MdlTheme.space4
+                    visible: root.librarySection === "files"
+                    spacing: MdlTheme.space3
+
+                    // Quick Root Chips (Music / Home / External Drives)
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: MdlTheme.space2
+
+                        Repeater {
+                            model: Dobar.fileRoots
+                            delegate: MdlButton {
+                                required property var modelData
+                                text: modelData.label
+                                iconName: modelData.kind === "drive" ? "drive" : "folder-open"
+                                iconSize: 14
+                                compact: true
+                                variant: "secondary"
+                                active: Dobar.currentBrowseDir === modelData.path
+                                onClicked: Dobar.browseDirectory(modelData.path)
+                            }
+                        }
+                    }
+
+                    // Breadcrumb + Up + Play Folder bar
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: MdlTheme.space2
+
+                        MdlButton {
+                            text: "↑ Up"
+                            compact: true
+                            variant: "secondary"
+                            onClicked: Dobar.browseParentDirectory()
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: Dobar.currentBrowseDir
+                            font.pixelSize: 12
+                            font.family: "monospace"
+                            color: MdlTheme.textMuted
+                            elide: Text.ElideMiddle
+                        }
+                        MdlButton {
+                            text: "Play Folder"
+                            iconName: "play"
+                            iconSize: 14
+                            compact: true
+                            variant: "primary"
+                            onClicked: {
+                                Dobar.playFolder(Dobar.currentBrowseDir)
+                                root.viewMode = "focused"
+                            }
+                        }
+                    }
+
+                    ListView {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        spacing: 2
+                        model: Dobar.fileEntries
+
+                        QQC2.ScrollBar.vertical: QQC2.ScrollBar { policy: QQC2.ScrollBar.AsNeeded }
+
+                        delegate: Rectangle {
+                            required property var modelData
+
+                            width: ListView.view.width
+                            height: 40
+                            radius: MdlTheme.radiusSm
+                            color: fHover.hovered ? MdlTheme.surfaceElev : "transparent"
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: MdlTheme.space3
+                                anchors.rightMargin: MdlTheme.space3
+                                spacing: MdlTheme.space3
+
+                                MdlIcon {
+                                    name: modelData.isDir ? "folder-open" : (modelData.isVideo ? "play" : "tracks")
+                                    iconSize: 16
+                                    color: modelData.isDir ? MdlTheme.accent : MdlTheme.textMuted
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.name
+                                    font.pixelSize: 13
+                                    font.weight: modelData.isDir ? Font.Medium : Font.Normal
+                                    color: MdlTheme.textPrimary
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    text: modelData.sizeText
+                                    font.pixelSize: 11
+                                    font.family: "monospace"
+                                    color: MdlTheme.textMuted
+                                }
+                            }
+
+                            HoverHandler { id: fHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler {
+                                onTapped: {
+                                    if (modelData.isDir) {
+                                        Dobar.browseDirectory(modelData.path)
+                                    } else {
+                                        Dobar.openUserInput(modelData.path)
+                                        if (modelData.isAudio) {
+                                            root.viewMode = "focused"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Radio Stations View (Saved Stations + Import + Live Radio Browser Search)
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: MdlTheme.space4
+                    visible: root.librarySection === "radio"
+                    spacing: MdlTheme.space3
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: MdlTheme.space2
+
+                        Text {
+                            text: "Radio Stations"
+                            font.family: MdlTheme.displayFont
+                            font.pixelSize: 16
+                            font.weight: Font.Bold
+                            color: MdlTheme.textPrimary
+                        }
+                        Item { Layout.fillWidth: true }
+                        MdlButton {
+                            text: "+ Add Station"
+                            compact: true
+                            variant: "primary"
+                            onClicked: {
+                                root.editingStationId = 0
+                                radioNameField.text = ""
+                                radioUrlField.text = ""
+                                radioGenreField.text = ""
+                                radioEditorDialog.open()
+                            }
+                        }
+                        MdlButton {
+                            text: "Import (.pls/.m3u/.xspf)"
+                            compact: true
+                            variant: "secondary"
+                            onClicked: radioImportDialog.open()
+                        }
+                        MdlButton {
+                            text: root.showOnlineRadio ? "Hide Online Search" : "Discover Online"
+                            compact: true
+                            variant: "secondary"
+                            active: root.showOnlineRadio
+                            onClicked: root.showOnlineRadio = !root.showOnlineRadio
+                        }
+                    }
+
+                    // Optional Live Radio Browser Search Panel
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: root.showOnlineRadio ? 220 : 0
+                        visible: root.showOnlineRadio
+                        radius: MdlTheme.radiusMd
+                        color: Qt.alpha(MdlTheme.surface, 0.9)
+                        border.width: 1
+                        border.color: Qt.alpha(MdlTheme.accent, 0.4)
+
+                        ColumnLayout {
                             anchors.fill: parent
-                            anchors.leftMargin: MdlTheme.space3
-                            anchors.rightMargin: MdlTheme.space3
+                            anchors.margins: MdlTheme.space3
+                            spacing: MdlTheme.space2
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: MdlTheme.space2
+
+                                QQC2.TextField {
+                                    id: onlineRadioField
+                                    Layout.fillWidth: true
+                                    placeholderText: "Search thousands of stations (e.g. Jazz, Reggae, BBC, Kenya, Lo-Fi)…"
+                                    color: MdlTheme.textPrimary
+                                    placeholderTextColor: MdlTheme.textMuted
+                                    background: Rectangle {
+                                        radius: MdlTheme.radiusSm
+                                        color: MdlTheme.canvas
+                                        border.width: 1
+                                        border.color: onlineRadioField.activeFocus ? MdlTheme.accent : MdlTheme.border
+                                    }
+                                    onAccepted: Dobar.searchOnlineRadio(text)
+                                }
+                                MdlButton {
+                                    text: Dobar.radioSearching ? "Searching…" : "Search"
+                                    compact: true
+                                    variant: "primary"
+                                    onClicked: Dobar.searchOnlineRadio(onlineRadioField.text)
+                                }
+                            }
+
+                            ListView {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                clip: true
+                                spacing: 2
+                                model: Dobar.onlineRadioResults
+
+                                QQC2.ScrollBar.vertical: QQC2.ScrollBar { policy: QQC2.ScrollBar.AsNeeded }
+
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    width: ListView.view.width
+                                    height: 40
+                                    radius: MdlTheme.radiusSm
+                                    color: orHover.hovered ? MdlTheme.surfaceElev : "transparent"
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: MdlTheme.space2
+                                        anchors.rightMargin: MdlTheme.space2
+                                        spacing: MdlTheme.space2
+
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 0
+                                            Text {
+                                                text: modelData.name
+                                                font.pixelSize: 12
+                                                font.weight: Font.Medium
+                                                color: MdlTheme.textPrimary
+                                                elide: Text.ElideRight
+                                                Layout.fillWidth: true
+                                            }
+                                            Text {
+                                                text: [modelData.country, modelData.genre, modelData.bitrate > 0 ? (modelData.bitrate + " kbps") : ""].filter(s => s.length > 0).join(" · ")
+                                                font.pixelSize: 10
+                                                color: MdlTheme.textMuted
+                                                elide: Text.ElideRight
+                                                Layout.fillWidth: true
+                                            }
+                                        }
+                                        MdlButton {
+                                            text: "Play"
+                                            compact: true
+                                            variant: "primary"
+                                            onClicked: {
+                                                Dobar.playRadioStation(modelData.url, modelData.name, modelData.logoUrl)
+                                                root.viewMode = "focused"
+                                            }
+                                        }
+                                        MdlButton {
+                                            text: "Save"
+                                            compact: true
+                                            variant: "secondary"
+                                            onClicked: Dobar.addRadioStation(modelData.name, modelData.url, modelData.genre, modelData.country, modelData.logoUrl)
+                                        }
+                                    }
+                                    HoverHandler { id: orHover }
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        visible: Dobar.radioStations.length === 0
+                        Layout.topMargin: MdlTheme.space3
+                        text: "No saved radio stations yet. Click '+ Add Station', import a .pls/.m3u/.xspf file, or click 'Discover Online'."
+                        font.pixelSize: 13
+                        color: MdlTheme.textMuted
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+
+                    ListView {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        spacing: MdlTheme.space2
+                        model: Dobar.radioStations
+
+                        QQC2.ScrollBar.vertical: QQC2.ScrollBar { policy: QQC2.ScrollBar.AsNeeded }
+
+                        delegate: Rectangle {
+                            required property var modelData
+                            width: ListView.view.width
+                            height: 54
+                            radius: MdlTheme.radiusSm
+                            color: rsHover.hovered ? MdlTheme.surfaceElev : MdlTheme.surface
+                            border.width: 1
+                            border.color: MdlTheme.border
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: MdlTheme.space3
+                                anchors.rightMargin: MdlTheme.space3
+                                spacing: MdlTheme.space3
+
+                                Rectangle {
+                                    width: 34
+                                    height: 34
+                                    radius: MdlTheme.radiusSm
+                                    color: MdlTheme.canvas
+                                    clip: true
+
+                                    Image {
+                                        id: stLogo
+                                        anchors.fill: parent
+                                        anchors.margins: 3
+                                        source: modelData.logoUrl
+                                        fillMode: Image.PreserveAspectFit
+                                        asynchronous: true
+                                        visible: status === Image.Ready
+                                    }
+                                    MdlIcon {
+                                        anchors.centerIn: parent
+                                        visible: stLogo.status !== Image.Ready
+                                        name: "radio"
+                                        iconSize: 18
+                                        color: MdlTheme.accent
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 1
+                                    Text {
+                                        text: modelData.name
+                                        font.pixelSize: 13
+                                        font.weight: Font.DemiBold
+                                        color: MdlTheme.textPrimary
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                    Text {
+                                        text: modelData.genre.length > 0 ? (modelData.genre + " · " + modelData.url) : modelData.url
+                                        font.pixelSize: 11
+                                        color: MdlTheme.textMuted
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                }
+
+                                MdlButton {
+                                    text: "Play"
+                                    compact: true
+                                    variant: "primary"
+                                    onClicked: {
+                                        Dobar.playRadioStation(modelData.url, modelData.name, modelData.logoUrl)
+                                        root.viewMode = "focused"
+                                    }
+                                }
+                                MdlButton {
+                                    text: "Edit"
+                                    compact: true
+                                    variant: "ghost"
+                                    onClicked: {
+                                        root.editingStationId = modelData.id
+                                        radioNameField.text = modelData.name
+                                        radioUrlField.text = modelData.url
+                                        radioGenreField.text = modelData.genre
+                                        radioEditorDialog.open()
+                                    }
+                                }
+                                MdlButton {
+                                    text: "Delete"
+                                    compact: true
+                                    variant: "ghost"
+                                    onClicked: Dobar.deleteRadioStation(modelData.id)
+                                }
+                            }
+
+                            HoverHandler { id: rsHover; cursorShape: Qt.PointingHandCursor }
+                        }
+                    }
+
+                    Dialogs.FileDialog {
+                        id: radioImportDialog
+                        title: "Import Radio Playlist"
+                        nameFilters: ["Playlists (*.pls *.m3u *.m3u8 *.xspf)", "All Files (*)"]
+                        onAccepted: Dobar.importRadioPlaylist(selectedFile)
+                    }
+
+                    QQC2.Popup {
+                        id: radioEditorDialog
+                        parent: QQC2.Overlay.overlay
+                        anchors.centerIn: parent
+                        width: 420
+                        padding: MdlTheme.space4
+                        modal: true
+
+                        background: Rectangle {
+                            radius: MdlTheme.radiusLg
+                            color: Qt.alpha(MdlTheme.surfaceElev, 0.92)
+                            border.width: 1
+                            border.color: Qt.alpha(MdlTheme.accent, 0.45)
+                        }
+
+                        contentItem: ColumnLayout {
                             spacing: MdlTheme.space3
 
                             Text {
-                                text: (index + 1).toString()
-                                font.pixelSize: 12
-                                font.family: "monospace"
-                                color: MdlTheme.textMuted
-                                Layout.preferredWidth: 32
+                                text: root.editingStationId > 0 ? "Edit Radio Station" : "Add Radio Station"
+                                font.family: MdlTheme.displayFont
+                                font.pixelSize: 15
+                                font.weight: Font.Bold
+                                color: MdlTheme.textPrimary
                             }
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 1
-                                Text {
-                                    text: title
-                                    font.pixelSize: 13
-                                    font.weight: Font.Medium
-                                    color: MdlTheme.textPrimary
-                                    elide: Text.ElideRight
-                                    Layout.fillWidth: true
-                                }
-                                Text {
-                                    text: artist + " — " + album
-                                    font.pixelSize: 11
-                                    color: MdlTheme.textMuted
-                                    elide: Text.ElideRight
-                                    Layout.fillWidth: true
-                                }
-                            }
-                            Text {
-                                text: audioBadge
-                                font.pixelSize: 10
-                                font.family: "monospace"
-                                color: MdlTheme.textMuted
-                            }
-                            Text {
-                                text: durationText
-                                font.pixelSize: 12
-                                font.family: "monospace"
-                                color: MdlTheme.textMuted
-                            }
-                        }
 
-                        HoverHandler { id: trkHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler {
-                            onTapped: {
-                                Dobar.playTrackAt(index)
-                                root.viewMode = "focused"
+                            QQC2.TextField {
+                                id: radioNameField
+                                Layout.fillWidth: true
+                                placeholderText: "Station Name (e.g. Smooth Jazz FM)"
+                                color: MdlTheme.textPrimary
+                                placeholderTextColor: MdlTheme.textMuted
+                            }
+                            QQC2.TextField {
+                                id: radioUrlField
+                                Layout.fillWidth: true
+                                placeholderText: "Stream URL (https://..., http://..., rtsp://...)"
+                                color: MdlTheme.textPrimary
+                                placeholderTextColor: MdlTheme.textMuted
+                            }
+                            QQC2.TextField {
+                                id: radioGenreField
+                                Layout.fillWidth: true
+                                placeholderText: "Genre (optional, e.g. Reggae, News, Lo-Fi)"
+                                color: MdlTheme.textPrimary
+                                placeholderTextColor: MdlTheme.textMuted
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Item { Layout.fillWidth: true }
+                                MdlButton {
+                                    text: "Cancel"
+                                    compact: true
+                                    variant: "ghost"
+                                    onClicked: radioEditorDialog.close()
+                                }
+                                MdlButton {
+                                    text: "Save"
+                                    compact: true
+                                    variant: "primary"
+                                    onClicked: {
+                                        let ok = false
+                                        if (root.editingStationId > 0) {
+                                            ok = Dobar.updateRadioStation(root.editingStationId, radioNameField.text, radioUrlField.text, radioGenreField.text)
+                                        } else {
+                                            ok = Dobar.addRadioStation(radioNameField.text, radioUrlField.text, radioGenreField.text)
+                                        }
+                                        if (ok) {
+                                            radioEditorDialog.close()
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -897,14 +1570,14 @@ Rectangle {
         }
     }
 
-    // Audio Volume Slider Popup anchored above Speaker button
+    // Audio Volume Slider Popup anchored flush above Speaker button (never overlaps lyrics or sync pill)
     QQC2.Popup {
         id: audioVolumePopup
         parent: audioVolBtn
-        x: Math.round(audioVolBtn.width / 2 - width / 2)
+        x: Math.round(audioVolBtn.width - width)
         y: -height - MdlTheme.space2
         width: 48
-        height: 168
+        height: 156
         padding: MdlTheme.space2
 
         background: Rectangle {
@@ -1043,6 +1716,101 @@ Rectangle {
                 variant: "ghost"
                 onClicked: {
                     audioOverflowMenu.close()
+                    appWindow.persistCurrentGeometry()
+                    Dobar.quitApplication()
+                }
+            }
+        }
+    }
+
+    // Minimalist Library Header Overflow Menu (Open, EQ, DAC, Mini, Stream URL, Settings, About, Quit)
+    QQC2.Popup {
+        id: libraryOverflowMenu
+        parent: libraryOverflowBtn
+        x: -width + libraryOverflowBtn.width
+        y: libraryOverflowBtn.height + 6
+        width: 220
+        padding: MdlTheme.space2
+
+        background: Rectangle {
+            radius: MdlTheme.radiusMd
+            color: Qt.alpha(MdlTheme.surfaceElev, 0.92)
+            border.width: 1
+            border.color: MdlTheme.border
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 2
+            MdlButton {
+                Layout.fillWidth: true
+                text: I18n.tr("open", I18n.rev) + " File…"
+                compact: true
+                variant: "ghost"
+                onClicked: { libraryOverflowMenu.close(); appWindow.openFilePicker() }
+            }
+            MdlButton {
+                Layout.fillWidth: true
+                text: I18n.tr("stream_url", I18n.rev) + "…"
+                compact: true
+                variant: "ghost"
+                onClicked: { libraryOverflowMenu.close(); appWindow.openStreamDialog() }
+            }
+            Rectangle { Layout.fillWidth: true; height: 1; color: MdlTheme.border }
+            MdlButton {
+                Layout.fillWidth: true
+                text: "Equalizer (EQ)"
+                compact: true
+                variant: "ghost"
+                active: Dobar.settings.eqPreset !== "Flat"
+                onClicked: { libraryOverflowMenu.close(); appWindow.openEqualizer() }
+            }
+            MdlButton {
+                Layout.fillWidth: true
+                text: "Audio Output (DAC)"
+                compact: true
+                variant: "ghost"
+                onClicked: { libraryOverflowMenu.close(); appWindow.openAudioDevices() }
+            }
+            MdlButton {
+                Layout.fillWidth: true
+                text: "MiniDobar (Ctrl+H)"
+                compact: true
+                variant: "ghost"
+                active: Dobar.miniPlayerOpen
+                onClicked: { libraryOverflowMenu.close(); Dobar.miniPlayerOpen = !Dobar.miniPlayerOpen }
+            }
+            Rectangle { Layout.fillWidth: true; height: 1; color: MdlTheme.border }
+            MdlButton {
+                Layout.fillWidth: true
+                text: I18n.tr("settings", I18n.rev) + "…"
+                compact: true
+                variant: "ghost"
+                onClicked: { libraryOverflowMenu.close(); appWindow.openSettings() }
+            }
+            MdlButton {
+                Layout.fillWidth: true
+                text: I18n.tr("shortcuts", I18n.rev) + "…"
+                compact: true
+                variant: "ghost"
+                onClicked: { libraryOverflowMenu.close(); appWindow.openShortcuts() }
+            }
+            MdlButton {
+                Layout.fillWidth: true
+                text: I18n.tr("about_dobar", I18n.rev)
+                compact: true
+                variant: "ghost"
+                onClicked: { libraryOverflowMenu.close(); appWindow.openAbout() }
+            }
+            Rectangle { Layout.fillWidth: true; height: 1; color: MdlTheme.border }
+            MdlButton {
+                Layout.fillWidth: true
+                text: "Quit Dobar (Ctrl+Q)"
+                iconName: "power"
+                iconSize: 15
+                compact: true
+                variant: "ghost"
+                onClicked: {
+                    libraryOverflowMenu.close()
                     appWindow.persistCurrentGeometry()
                     Dobar.quitApplication()
                 }

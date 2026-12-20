@@ -3,7 +3,6 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import QtQuick.Window
-import QtMultimedia as Multimedia
 
 import org.magpiny.dobar 1.0
 import "components"
@@ -87,24 +86,14 @@ Rectangle {
     Loader {
         id: videoSurfaceLoader
         anchors.fill: parent
-        sourceComponent: Dobar.usingMpv ? mpvComponent : qtVideoComponent
+        sourceComponent: Dobar.usingMpv ? mpvComponent : undefined
+        source: Dobar.usingMpv ? "" : "QtVideoSurface.qml"
     }
 
     Component {
         id: mpvComponent
         MpvVideoItem {
             anchors.fill: parent
-        }
-    }
-
-    Component {
-        id: qtVideoComponent
-        Multimedia.VideoOutput {
-            id: qtOut
-            anchors.fill: parent
-            fillMode: Multimedia.VideoOutput.PreserveAspectFit
-            Component.onCompleted: Dobar.setVideoSink(qtOut.videoSink)
-            Component.onDestruction: Dobar.setVideoSink(null)
         }
     }
 
@@ -848,6 +837,8 @@ Rectangle {
                     readonly property int queueIdx: modelData.queueIndex
                     readonly property string title: modelData.title
                     readonly property string groupTitle: modelData.groupTitle
+                    readonly property string qualityBadge: modelData.qualityBadge || ""
+                    readonly property string statusBadge: modelData.statusBadge || ""
                     readonly property string coverArt: modelData.coverArt
                     readonly property bool isCurrent: modelData.isCurrent
 
@@ -897,9 +888,10 @@ Rectangle {
                                     anchors.fill: parent
                                     anchors.margins: 6
                                     source: cardWrap.coverArt
+                                    sourceSize: Qt.size(160, 96)
                                     fillMode: Image.PreserveAspectFit
                                     asynchronous: true
-                                    cache: true
+                                    cache: false
                                     visible: status === Image.Ready
                                 }
 
@@ -914,6 +906,50 @@ Rectangle {
                                     font.pixelSize: 22
                                     font.weight: Font.Bold
                                     color: cardWrap.isCurrent ? MdlTheme.neonCyan : MdlTheme.textMuted
+                                }
+
+                                // Quality & Status Badges (e.g. 1080p, Not 24/7)
+                                Row {
+                                    anchors.top: parent.top
+                                    anchors.left: parent.left
+                                    anchors.margins: 4
+                                    spacing: 4
+                                    visible: cardWrap.qualityBadge.length > 0 || cardWrap.statusBadge.length > 0
+
+                                    Rectangle {
+                                        visible: cardWrap.qualityBadge.length > 0
+                                        width: qLbl.implicitWidth + 8
+                                        height: 16
+                                        radius: 4
+                                        color: Qt.alpha(MdlTheme.neonCyan, 0.22)
+                                        border.width: 1
+                                        border.color: Qt.alpha(MdlTheme.neonCyan, 0.65)
+                                        Text {
+                                            id: qLbl
+                                            anchors.centerIn: parent
+                                            text: cardWrap.qualityBadge
+                                            font.pixelSize: 9
+                                            font.weight: Font.Bold
+                                            color: MdlTheme.neonCyan
+                                        }
+                                    }
+                                    Rectangle {
+                                        visible: cardWrap.statusBadge.length > 0
+                                        width: sLbl.implicitWidth + 8
+                                        height: 16
+                                        radius: 4
+                                        color: Qt.alpha(MdlTheme.neonCoral, 0.22)
+                                        border.width: 1
+                                        border.color: Qt.alpha(MdlTheme.neonCoral, 0.65)
+                                        Text {
+                                            id: sLbl
+                                            anchors.centerIn: parent
+                                            text: cardWrap.statusBadge
+                                            font.pixelSize: 9
+                                            font.weight: Font.Medium
+                                            color: MdlTheme.neonCoral
+                                        }
+                                    }
                                 }
 
                                 // Live / Playing Badge

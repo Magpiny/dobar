@@ -171,7 +171,11 @@ void LyricsEngine::LoadForMedia(const QUrl &media_url) {
 
     // 2. Fallback to embedded lyrics tags via TagLib (audio files only — never probe video containers!)
     if (raw_lyrics.isEmpty() && core::MediaClassifier::IsAudioExtension(fi.suffix())) {
+#ifdef Q_OS_WIN
+        TagLib::FileRef ref(reinterpret_cast<const wchar_t *>(local_path.utf16()), false);
+#else
         TagLib::FileRef ref(local_path.toUtf8().constData(), false);
+#endif
         if (!ref.isNull() && ref.file()) {
             const TagLib::PropertyMap props = ref.file()->properties();
             for (const char *key : {"LYRICS", "UNSYNCEDLYRICS", "SYLT"}) {

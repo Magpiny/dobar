@@ -23,6 +23,7 @@ MdlTheme::MdlTheme(QObject *parent)
     ApplyPalette();
     if (qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
         if (auto *hints = QGuiApplication::styleHints()) {
+            hints->setColorScheme(m_dark_mode ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
             connect(hints, &QStyleHints::colorSchemeChanged, this, [this] {
                 if (!m_dark_mode) {
                     ApplyPalette();
@@ -47,6 +48,11 @@ void MdlTheme::SetDarkMode(bool dark) {
         return;
     }
     m_dark_mode = dark;
+    if (qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
+        if (auto *hints = QGuiApplication::styleHints()) {
+            hints->setColorScheme(m_dark_mode ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+        }
+    }
     ApplyPalette();
     Q_EMIT themeChanged();
 }

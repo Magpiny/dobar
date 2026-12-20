@@ -100,5 +100,20 @@ int main(int argc, char **argv) {
         }
     }
 
-    return app.exec();
+    const int exit_code = app.exec();
+
+    // Ensure QQuickWindow tears down QSGRenderThread and MpvRenderer (mpv_render_context_free)
+    // strictly BEFORE AppController::~AppController() destroys MpvEngine (mpv_terminate_destroy).
+    for (QObject *obj : engine.rootObjects()) {
+        if (auto *win = qobject_cast<QQuickWindow *>(obj)) {
+            win->close();
+            win->releaseResources();
+        }
+    }
+    QCoreApplication::processEvents();
+#if DOBAR_HAS_MPV
+    dobar::media::MpvVideoItem::SetSharedMpvHandle(nullptr);
+    dobar::media::MpvVideoItem::SetSharedMpvEngine(nullptr);
+#endif
+    return exit_code;
 }

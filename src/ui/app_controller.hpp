@@ -26,7 +26,9 @@
 #include "ui/mdl_theme.hpp"
 
 #include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QObject>
+#include <QPointer>
 #include <QRect>
 #include <QSize>
 #include <QStringList>
@@ -59,6 +61,7 @@ class AppController : public QObject {
     Q_PROPERTY(QString shellMode READ ShellMode NOTIFY shellModeChanged)
     Q_PROPERTY(bool trayAvailable READ TrayAvailable CONSTANT)
     Q_PROPERTY(bool usingMpv READ UsingMpv CONSTANT)
+    Q_PROPERTY(QString appVersion READ AppVersion CONSTANT)
     Q_PROPERTY(QString engineName READ EngineName CONSTANT)
     Q_PROPERTY(bool miniPlayerOpen READ MiniPlayerOpen WRITE SetMiniPlayerOpen NOTIFY miniPlayerOpenChanged)
     Q_PROPERTY(bool quitting READ IsQuitting NOTIFY quittingChanged)
@@ -100,6 +103,18 @@ class AppController : public QObject {
     Q_PROPERTY(int totalTracks READ TotalTracks NOTIFY libraryStatsChanged)
     Q_PROPERTY(int totalAlbums READ TotalAlbums NOTIFY libraryStatsChanged)
     Q_PROPERTY(int totalArtists READ TotalArtists NOTIFY libraryStatsChanged)
+    Q_PROPERTY(QVariantList genres READ Genres NOTIFY libraryStatsChanged)
+    Q_PROPERTY(QString activeGenre READ ActiveGenre NOTIFY activeGenreChanged)
+
+    // Files browser (Music folders, Home, External USB/HDD drives)
+    Q_PROPERTY(QString currentBrowseDir READ CurrentBrowseDir NOTIFY filesBrowserChanged)
+    Q_PROPERTY(QVariantList fileRoots READ FileRoots NOTIFY filesBrowserChanged)
+    Q_PROPERTY(QVariantList fileEntries READ FileEntries NOTIFY filesBrowserChanged)
+
+    // Radio Stations Manager + live Radio Browser search
+    Q_PROPERTY(QVariantList radioStations READ RadioStations NOTIFY radioStationsChanged)
+    Q_PROPERTY(QVariantList onlineRadioResults READ OnlineRadioResults NOTIFY onlineRadioChanged)
+    Q_PROPERTY(bool radioSearching READ RadioSearching NOTIFY onlineRadioChanged)
 
 public:
     explicit AppController(QObject *parent = nullptr);
@@ -119,6 +134,7 @@ public:
     [[nodiscard]] QString ShellMode() const { return m_shell_mode; }
     [[nodiscard]] bool TrayAvailable() const { return m_tray && m_tray->IsAvailable(); }
     [[nodiscard]] bool UsingMpv() const { return m_engine && m_engine->SupportsNativeMpvRender(); }
+    [[nodiscard]] QString AppVersion() const;
     [[nodiscard]] QString EngineName() const { return m_engine ? m_engine->EngineName() : QString {}; }
     [[nodiscard]] bool MiniPlayerOpen() const { return m_mini_player_open; }
     void SetMiniPlayerOpen(bool open);
@@ -166,6 +182,16 @@ public:
     [[nodiscard]] int TotalTracks() const { return m_total_tracks; }
     [[nodiscard]] int TotalAlbums() const { return m_total_albums; }
     [[nodiscard]] int TotalArtists() const { return m_total_artists; }
+    [[nodiscard]] QVariantList Genres() const { return m_genres; }
+    [[nodiscard]] QString ActiveGenre() const { return m_genre_filter; }
+
+    [[nodiscard]] QString CurrentBrowseDir() const { return m_current_browse_dir; }
+    [[nodiscard]] QVariantList FileRoots() const;
+    [[nodiscard]] QVariantList FileEntries() const { return m_file_entries; }
+
+    [[nodiscard]] QVariantList RadioStations() const { return m_radio_stations; }
+    [[nodiscard]] QVariantList OnlineRadioResults() const { return m_online_radio_results; }
+    [[nodiscard]] bool RadioSearching() const { return m_radio_searching; }
 
     // QML Actions
     Q_INVOKABLE void openUrls(const QList<QUrl> &urls);
@@ -194,12 +220,38 @@ public:
 
     // Library actions
     Q_INVOKABLE void rescanLibrary();
+    Q_INVOKABLE void setTrackListMode(const QString &mode);
     Q_INVOKABLE void filterByArtist(const QString &artist);
     Q_INVOKABLE void filterByAlbum(const QString &album);
+    Q_INVOKABLE void filterByGenre(const QString &genre);
     Q_INVOKABLE void clearLibraryFilters();
     Q_INVOKABLE void playTrackAt(int row);
     Q_INVOKABLE void playAlbum(const QString &album_name);
     Q_INVOKABLE void playArtist(const QString &artist_name);
+
+    // Files browser actions
+    Q_INVOKABLE void browseDirectory(const QString &dir_path);
+    Q_INVOKABLE void browseParentDirectory();
+    Q_INVOKABLE void playFolder(const QString &dir_path);
+
+    // Radio Stations actions
+    Q_INVOKABLE bool addRadioStation(const QString &name,
+                                     const QString &url,
+                                     const QString &genre = {},
+                                     const QString &country = {},
+                                     const QString &logo_url = {});
+    Q_INVOKABLE bool updateRadioStation(qint64 id,
+                                        const QString &name,
+                                        const QString &url,
+                                        const QString &genre = {},
+                                        const QString &country = {},
+                                        const QString &logo_url = {});
+    Q_INVOKABLE bool deleteRadioStation(qint64 id);
+    Q_INVOKABLE void playRadioStation(const QString &url,
+                                      const QString &name,
+                                      const QString &logo_url = {});
+    Q_INVOKABLE int importRadioPlaylist(const QUrl &file_url);
+    Q_INVOKABLE void searchOnlineRadio(const QString &query);
     Q_INVOKABLE bool saveQueueToM3u8(const QUrl &file_url);
     Q_INVOKABLE void clearError();
     Q_INVOKABLE void quitApplication();
@@ -232,17 +284,23 @@ Q_SIGNALS:
     void lastErrorChanged();
     void searchQueryChanged();
     void libraryStatsChanged();
+    void activeGenreChanged();
+    void filesBrowserChanged();
+    void radioStationsChanged();
+    void onlineRadioChanged();
     void raiseWindowRequested();
     void quitWindowRequested();
     void toggleFullscreenRequested(bool fullscreen);
 
 private:
     void SetShellMode(const QString &mode);
+    void CancelPendingPlaylistFetch();
     void FetchRemoteIptvPlaylist(const QUrl &url);
     void PlaySingleRemoteUrl(const QUrl &url);
     void ActivateQueueItem(const media::QueueItem &item);
     void ApplyEqBandsFromSettings();
     void RefreshLibraryViews();
+    void RefreshRadioStations();
     void UpdateSleepInhibition();
     [[nodiscard]] static QVariantList TracksToVariant(const QList<media::TrackStreamInfo> &tracks);
 
@@ -262,6 +320,10 @@ private:
     std::unique_ptr<platform::SleepInhibitor> m_sleep_inhibitor;
     std::unique_ptr<platform::TrayController> m_tray;
     std::unique_ptr<QNetworkAccessManager> m_net_manager;
+    QPointer<QNetworkReply> m_active_playlist_reply;
+    QPointer<QNetworkReply> m_active_radio_reply;
+    std::uint64_t m_playlist_req_seq {0};
+    std::uint64_t m_radio_req_seq {0};
 
     QString m_shell_mode {QStringLiteral("welcome")};
     QString m_cover_cache_dir;
@@ -276,6 +338,14 @@ private:
     QString m_search_query;
     QString m_artist_filter;
     QString m_album_filter;
+    QString m_genre_filter;
+    QString m_track_list_mode {QStringLiteral("all")};
+    QVariantList m_genres;
+    QString m_current_browse_dir;
+    QVariantList m_file_entries;
+    QVariantList m_radio_stations;
+    QVariantList m_online_radio_results;
+    bool m_radio_searching {false};
     core::MediaKind m_current_fast_kind {core::MediaKind::UNKNOWN};
     int m_total_tracks {0};
     int m_total_albums {0};

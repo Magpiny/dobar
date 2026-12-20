@@ -21,8 +21,6 @@ add_library(dobar_core STATIC
     core/settings_store.hpp
     core/settings_store.cpp
     media/i_playback_engine.hpp
-    media/qt_multimedia_engine.hpp
-    media/qt_multimedia_engine.cpp
     media/mpv_engine.hpp
     media/mpv_engine.cpp
     media/mpv_video_item.hpp
@@ -68,11 +66,17 @@ target_link_libraries(dobar_core
         Qt6::Qml
         Qt6::Quick
         Qt6::QuickControls2
-        Qt6::Multimedia
-        Qt6::Sql
         ${DOBAR_SQLITE3_TARGET}
         dobar_compiler_flags
 )
+
+if(NOT DOBAR_HAS_MPV)
+    target_sources(dobar_core PRIVATE
+        media/qt_multimedia_engine.hpp
+        media/qt_multimedia_engine.cpp
+    )
+    target_link_libraries(dobar_core PUBLIC Qt6::Multimedia)
+endif()
 
 if(TARGET PkgConfig::TAGLIB)
     target_link_libraries(dobar_core PUBLIC PkgConfig::TAGLIB)
@@ -93,6 +97,8 @@ endif()
 
 if(UNIX AND NOT APPLE)
     target_link_libraries(dobar_core PUBLIC Qt6::DBus)
+elseif(APPLE)
+    target_link_libraries(dobar_core PUBLIC "-framework IOKit" "-framework CoreFoundation")
 endif()
 
 qt_add_executable(dobar
@@ -123,25 +129,31 @@ qt_add_resources(dobar "dobar_assets"
         assets/dobar-logo.png
 )
 
+set(DOBAR_QML_FILES
+    qml/Main.qml
+    qml/WelcomeShell.qml
+    qml/MusicShell.qml
+    qml/VideoShell.qml
+    qml/MiniPlayerWindow.qml
+    qml/components/AboutDialog.qml
+    qml/components/ErrorDialog.qml
+    qml/components/MdlButton.qml
+    qml/components/MdlIcon.qml
+    qml/components/MdlSeekSlider.qml
+    qml/components/EqualizerPopup.qml
+    qml/components/AudioDevicePopup.qml
+    qml/components/LyricsPanel.qml
+    qml/components/SettingsDialog.qml
+    qml/components/ShortcutsDialog.qml
+)
+if(NOT DOBAR_HAS_MPV)
+    list(APPEND DOBAR_QML_FILES qml/QtVideoSurface.qml)
+endif()
+
 qt_add_qml_module(dobar
     URI org.magpiny.dobar
     VERSION 1.0
-    QML_FILES
-        qml/Main.qml
-        qml/WelcomeShell.qml
-        qml/MusicShell.qml
-        qml/VideoShell.qml
-        qml/MiniPlayerWindow.qml
-        qml/components/AboutDialog.qml
-        qml/components/ErrorDialog.qml
-        qml/components/MdlButton.qml
-        qml/components/MdlIcon.qml
-        qml/components/MdlSeekSlider.qml
-        qml/components/EqualizerPopup.qml
-        qml/components/AudioDevicePopup.qml
-        qml/components/LyricsPanel.qml
-        qml/components/SettingsDialog.qml
-        qml/components/ShortcutsDialog.qml
+    QML_FILES ${DOBAR_QML_FILES}
 )
 
 target_link_libraries(dobar PRIVATE dobar_core)

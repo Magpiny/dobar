@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Dobar Small Icon">
+  <defs>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2DE2E6" />
+      <stop offset="52%" stop-color="#D946EF" />
+      <stop offset="100%" stop-color="#FF7B54" />
+    </linearGradient>
+    <linearGradient id="playG" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF7B54" />
+      <stop offset="100%" stop-color="#FFD166" />
+    </linearGradient>
+  </defs>
+  <!-- Bold obsidian squircle with high-contrast neon border -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="#0B0F19" stroke="url(#rim)" stroke-width="4" />
+  <!-- Bold simplified geometric D frame -->
+  <path d="M16 14 H31 C43.5 14 51 21.5 51 32 C51 42.5 43.5 50 31 50 H16 Z"
+        fill="none" stroke="url(#rim)" stroke-width="6.5" stroke-linejoin="round" />
+  <!-- Crisp centered play triangle -->
+  <polygon points="27,23 42,32 27,41" fill="url(#playG)" />
+</svg>

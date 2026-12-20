@@ -35,7 +35,8 @@ public:
         DurationMsRole,
         DurationTextRole,
         AudioBadgeRole,
-        CoverArtUrlRole
+        CoverArtUrlRole,
+        PlayCountRole
     };
 
     explicit TrackListModel(LibraryDatabase *db, QObject *parent = nullptr);
@@ -48,7 +49,8 @@ public:
     void Refresh(const QString &search = {},
                  const QString &artist_filter = {},
                  const QString &album_filter = {},
-                 const QString &genre_filter = {});
+                 const QString &genre_filter = {},
+                 const QString &mode = QStringLiteral("all"));
 
     [[nodiscard]] const std::vector<TrackRecord> &Records() const { return m_tracks; }
 

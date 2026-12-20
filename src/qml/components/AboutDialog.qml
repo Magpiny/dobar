@@ -75,7 +75,7 @@ QQC2.Popup {
                 }
 
                 Text {
-                    text: "Version 1.0.0 · Copyright © 2026 Wanjare Samuel"
+                    text: "Version " + Dobar.appVersion + " · Copyright © 2026 Wanjare Samuel"
                     font.family: MdlTheme.bodyFont
                     font.pixelSize: 13
                     color: MdlTheme.textMuted

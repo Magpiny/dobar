@@ -17,12 +17,14 @@
 #include "core/media_url_validator.hpp"
 #include "dobar_config.hpp"
 #include "media/playlist_io.hpp"
-#include "media/qt_multimedia_engine.hpp"
 #include "platform/mpris2_session.hpp"
 
 #if DOBAR_HAS_MPV
 #include "media/mpv_engine.hpp"
 #include "media/mpv_video_item.hpp"
+#else
+#include "media/qt_multimedia_engine.hpp"
+#include <QVideoSink>
 #endif
 
 #include <QCoreApplication>
@@ -30,12 +32,17 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
+#include <QStorageInfo>
+#include <QUrlQuery>
 #include <QVariantMap>
-#include <QVideoSink>
 
 #include <algorithm>
 
@@ -118,23 +125,25 @@ AppController::AppController(QObject *parent)
         m_theme->SetDarkMode(m_settings->DarkMode());
     });
 
-    // Instantiate primary engine (libmpv when available, QtMultimedia universal fallback)
+    // Instantiate primary engine (libmpv when enabled, QtMultimedia fallback otherwise)
 #if DOBAR_HAS_MPV
     auto mpv = std::make_unique<media::MpvEngine>(this);
     if (mpv->IsValid()) {
         media::MpvVideoItem::SetSharedMpvEngine(mpv.get());
         media::MpvVideoItem::SetSharedMpvHandle(mpv->Handle());
         m_engine = std::move(mpv);
+        m_audio_devices->RefreshDevices();
     }
+#else
+    m_engine = std::make_unique<media::QtMultimediaEngine>(this);
 #endif
-    if (!m_engine) {
-        m_engine = std::make_unique<media::QtMultimediaEngine>(this);
-    }
 
-    m_engine->SetVolume(m_settings->Volume());
-    m_engine->SetReplayGainMode(m_settings->ReplayGainMode());
-    m_engine->SetVideoEnabled(!m_settings->PinAudioOnly());
-    ApplyEqBandsFromSettings();
+    if (m_engine) {
+        m_engine->SetVolume(m_settings->Volume());
+        m_engine->SetReplayGainMode(m_settings->ReplayGainMode());
+        m_engine->SetVideoEnabled(!m_settings->PinAudioOnly());
+        ApplyEqBandsFromSettings();
+    }
 
     // Open SQLite WAL Music Library
     const QString data_dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -153,6 +162,9 @@ AppController::AppController(QObject *parent)
         RefreshLibraryViews();
     });
     RefreshLibraryViews();
+    RefreshRadioStations();
+    const QStringList lib_folders = m_settings->LibraryFolders();
+    browseDirectory(!lib_folders.isEmpty() ? lib_folders.first() : QDir::homePath());
 
     // Wire playback engine signals
     connect(m_engine.get(), &media::IPlaybackEngine::stateChanged, this, [this] {
@@ -188,6 +200,7 @@ AppController::AppController(QObject *parent)
     connect(m_engine.get(), &media::IPlaybackEngine::mutedChanged, this, &AppController::mutedChanged);
     connect(m_engine.get(), &media::IPlaybackEngine::playbackRateChanged, this, &AppController::playbackRateChanged);
     connect(m_engine.get(), &media::IPlaybackEngine::tracksChanged, this, &AppController::tracksChanged);
+    connect(m_engine.get(), &media::IPlaybackEngine::audioDevicesChanged, m_audio_devices.get(), &media::AudioDeviceManager::RefreshDevices);
 
     // Network stream error grace timer (3.5s): prevents false error popups when slow IPTV streams connect shortly after
     m_network_error_grace_timer.setSingleShot(true);
@@ -258,6 +271,10 @@ AppController::AppController(QObject *parent)
 }
 
 AppController::~AppController() {
+    CancelPendingPlaylistFetch();
+    if (m_active_radio_reply) {
+        m_active_radio_reply->abort();
+    }
     if (m_scanner) {
         m_scanner->Cancel();
     }
@@ -272,6 +289,10 @@ void AppController::SetMiniPlayerOpen(bool open) {
     }
     m_mini_player_open = open;
     Q_EMIT miniPlayerOpenChanged();
+}
+
+QString AppController::AppVersion() const {
+    return QString(core::APP_VERSION);
 }
 
 void AppController::SetSubtitlesEnabled(bool enabled) {
@@ -335,13 +356,24 @@ QStringList AppController::IptvGroups() const {
     if (!m_queue) {
         return groups;
     }
-    QSet<QString> seen;
+    QSet<QString> seen_lower;
+    QStringList extras;
     for (const auto &item : m_queue->Items()) {
-        if (!item.group_title.isEmpty() && !seen.contains(item.group_title)) {
-            seen.insert(item.group_title);
-            groups.append(item.group_title);
+        if (item.group_title.isEmpty()) {
+            continue;
+        }
+        const QStringList parts = item.group_title.split(u';', Qt::SkipEmptyParts);
+        for (const QString &raw_part : parts) {
+            const QString part = raw_part.trimmed();
+            const QString key = part.toLower();
+            if (!part.isEmpty() && !seen_lower.contains(key)) {
+                seen_lower.insert(key);
+                extras.append(part);
+            }
         }
     }
+    extras.sort(Qt::CaseInsensitive);
+    groups.append(extras);
     return groups;
 }
 
@@ -350,6 +382,10 @@ QVariantList AppController::filteredIptvChannels(const QString &group, const QSt
     if (!m_queue) {
         return result;
     }
+    static const QRegularExpression quality_re(QStringLiteral(R"(\s*\((\d{3,4}p|4K|8K|HD|SD|FHD|UHD)\)\s*)"),
+                                               QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression status_re(QStringLiteral(R"(\s*\[([^\]]+)\]\s*)"));
+
     const QString q = query.trimmed().toLower();
     const bool filter_group = !group.isEmpty() && group != QLatin1StringView("All");
     const auto &items = m_queue->Items();
@@ -358,21 +394,47 @@ QVariantList AppController::filteredIptvChannels(const QString &group, const QSt
 
     for (std::size_t i = 0; i < items.size(); ++i) {
         const auto &item = items[i];
-        if (filter_group && item.group_title != group) {
-            continue;
+        if (filter_group) {
+            bool matched = false;
+            for (const QString &part : item.group_title.split(u';', Qt::SkipEmptyParts)) {
+                if (part.trimmed().compare(group, Qt::CaseInsensitive) == 0) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
+                continue;
+            }
         }
-        const QString title = item.title.isEmpty()
+        const QString raw_title = item.title.isEmpty()
             ? (item.url.fileName().isEmpty() ? item.url.host() : item.url.fileName())
             : item.title;
         if (!q.isEmpty()
-            && !title.toLower().contains(q)
+            && !raw_title.toLower().contains(q)
             && !item.group_title.toLower().contains(q)) {
             continue;
         }
+
+        // Extract inline quality "(1080p)" and status "[Not 24/7]" tags into clean badges
+        QString clean_title = raw_title;
+        QString quality_badge;
+        QString status_badge;
+        if (const auto m = quality_re.match(clean_title); m.hasMatch()) {
+            quality_badge = m.captured(1);
+            clean_title.remove(quality_re);
+        }
+        if (const auto m = status_re.match(clean_title); m.hasMatch()) {
+            status_badge = m.captured(1).trimmed();
+            clean_title.remove(status_re);
+        }
+        clean_title = clean_title.simplified();
+
         result.append(QVariantMap {
             {QStringLiteral("queueIndex"), static_cast<int>(i)},
-            {QStringLiteral("title"), title},
+            {QStringLiteral("title"), clean_title.isEmpty() ? raw_title : clean_title},
             {QStringLiteral("groupTitle"), item.group_title},
+            {QStringLiteral("qualityBadge"), quality_badge},
+            {QStringLiteral("statusBadge"), status_badge},
             {QStringLiteral("coverArt"), item.cover_art_url},
             {QStringLiteral("isCurrent"), static_cast<int>(i) == cur},
         });
@@ -492,6 +554,7 @@ void AppController::openUrls(const QList<QUrl> &urls) {
     if (urls.isEmpty()) {
         return;
     }
+    CancelPendingPlaylistFetch();
 
     // Single remote IPTV / Internet Radio playlist (.m3u, .m3u8, .pls, .xspf): inspect asynchronously
     if (urls.size() == 1) {
@@ -598,7 +661,23 @@ void AppController::openUrls(const QList<QUrl> &urls) {
     }
 }
 
+void AppController::CancelPendingPlaylistFetch() {
+    ++m_playlist_req_seq;
+    if (m_active_playlist_reply) {
+        m_active_playlist_reply->abort();
+        m_active_playlist_reply.clear();
+    }
+    if (m_fetching_playlist) {
+        m_fetching_playlist = false;
+        m_playlist_fetch_message.clear();
+        Q_EMIT bufferingChanged();
+        Q_EMIT bufferingMessageChanged();
+    }
+}
+
 void AppController::FetchRemoteIptvPlaylist(const QUrl &url) {
+    CancelPendingPlaylistFetch();
+    const std::uint64_t req_seq = m_playlist_req_seq;
     clearError();
     if (!m_settings->PinAudioOnly()) {
         SetShellMode(QStringLiteral("video"));
@@ -611,11 +690,18 @@ void AppController::FetchRemoteIptvPlaylist(const QUrl &url) {
     QNetworkRequest req(url);
     req.setTransferTimeout(12000);
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Dobar/1.0"));
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Dobar/") + QString(core::APP_VERSION));
 
     QNetworkReply *reply = m_net_manager->get(req);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, url] {
+    m_active_playlist_reply = reply;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, url, req_seq] {
         reply->deleteLater();
+        if (m_active_playlist_reply == reply) {
+            m_active_playlist_reply.clear();
+        }
+        if (req_seq != m_playlist_req_seq) {
+            return;
+        }
         m_fetching_playlist = false;
         m_playlist_fetch_message.clear();
         Q_EMIT bufferingChanged();
@@ -801,9 +887,13 @@ void AppController::selectVideoTrack(int track_id) {
 }
 
 void AppController::setVideoSink(QObject *sink_obj) {
+#if !DOBAR_HAS_MPV
     if (m_engine) {
         m_engine->SetVideoSink(qobject_cast<QVideoSink *>(sink_obj));
     }
+#else
+    Q_UNUSED(sink_obj)
+#endif
 }
 
 void AppController::setReplayGainMode(const QString &mode) {
@@ -854,26 +944,375 @@ void AppController::rescanLibrary() {
     }
 }
 
+void AppController::setTrackListMode(const QString &mode) {
+    if (m_track_list_mode == mode && m_genre_filter.isEmpty() && m_artist_filter.isEmpty() && m_album_filter.isEmpty()) {
+        RefreshLibraryViews();
+        return;
+    }
+    m_track_list_mode = mode;
+    m_artist_filter.clear();
+    m_album_filter.clear();
+    if (!m_genre_filter.isEmpty()) {
+        m_genre_filter.clear();
+        Q_EMIT activeGenreChanged();
+    }
+    RefreshLibraryViews();
+}
+
 void AppController::filterByArtist(const QString &artist) {
+    m_track_list_mode = QStringLiteral("all");
     m_artist_filter = artist;
     m_album_filter.clear();
+    if (!m_genre_filter.isEmpty()) {
+        m_genre_filter.clear();
+        Q_EMIT activeGenreChanged();
+    }
     RefreshLibraryViews();
 }
 
 void AppController::filterByAlbum(const QString &album) {
+    m_track_list_mode = QStringLiteral("all");
     m_album_filter = album;
+    if (!m_genre_filter.isEmpty()) {
+        m_genre_filter.clear();
+        Q_EMIT activeGenreChanged();
+    }
+    RefreshLibraryViews();
+}
+
+void AppController::filterByGenre(const QString &genre) {
+    m_track_list_mode = QStringLiteral("all");
+    m_artist_filter.clear();
+    m_album_filter.clear();
+    m_genre_filter = genre;
+    Q_EMIT activeGenreChanged();
     RefreshLibraryViews();
 }
 
 void AppController::clearLibraryFilters() {
+    m_track_list_mode = QStringLiteral("all");
     m_artist_filter.clear();
     m_album_filter.clear();
+    if (!m_genre_filter.isEmpty()) {
+        m_genre_filter.clear();
+        Q_EMIT activeGenreChanged();
+    }
     m_search_query.clear();
     Q_EMIT searchQueryChanged();
     RefreshLibraryViews();
 }
 
+QVariantList AppController::FileRoots() const {
+    QVariantList roots;
+    QSet<QString> seen;
+
+    auto add_root = [&](const QString &label, const QString &path, const QString &kind) {
+        const QString clean = QDir::cleanPath(path);
+        if (clean.isEmpty() || seen.contains(clean) || !QDir(clean).exists()) {
+            return;
+        }
+        seen.insert(clean);
+        roots.append(QVariantMap {
+            {QStringLiteral("label"), label},
+            {QStringLiteral("path"), clean},
+            {QStringLiteral("kind"), kind},
+        });
+    };
+
+    for (const QString &folder : m_settings->LibraryFolders()) {
+        const QString name = QFileInfo(folder).fileName();
+        add_root(name.isEmpty() ? QStringLiteral("Music") : name, folder, QStringLiteral("music"));
+    }
+    add_root(QStringLiteral("Home"), QDir::homePath(), QStringLiteral("home"));
+
+    // Mounted external USB / HDD / removable volumes (Linux /run/media & /media, macOS /Volumes, Windows drives)
+    for (const QStorageInfo &vol : QStorageInfo::mountedVolumes()) {
+        if (!vol.isValid() || !vol.isReady() || vol.isRoot()) {
+            continue;
+        }
+        const QString root_path = vol.rootPath();
+#if defined(Q_OS_LINUX)
+        if (!root_path.startsWith(QLatin1StringView("/run/media/"))
+            && !root_path.startsWith(QLatin1StringView("/media/"))
+            && !root_path.startsWith(QLatin1StringView("/mnt/"))) {
+            continue;
+        }
+#elif defined(Q_OS_MACOS)
+        if (!root_path.startsWith(QLatin1StringView("/Volumes/"))) {
+            continue;
+        }
+#endif
+        QString label = vol.displayName();
+        if (label.isEmpty() || label == root_path) {
+            label = QFileInfo(root_path).fileName();
+        }
+        if (label.isEmpty()) {
+            label = root_path;
+        }
+        add_root(label, root_path, QStringLiteral("drive"));
+    }
+
+    return roots;
+}
+
+void AppController::browseDirectory(const QString &dir_path) {
+    const QString target = dir_path.isEmpty() ? QDir::homePath() : QDir::cleanPath(dir_path);
+    QDir dir(target);
+    if (!dir.exists()) {
+        return;
+    }
+
+    m_current_browse_dir = dir.absolutePath();
+    m_file_entries.clear();
+
+    const auto entries = dir.entryInfoList(
+        QDir::Dirs | QDir::Files | QDir::NoDotAndDotDot | QDir::Readable,
+        QDir::DirsFirst | QDir::Name | QDir::IgnoreCase);
+
+    for (const QFileInfo &fi : entries) {
+        if (fi.isDir()) {
+            m_file_entries.append(QVariantMap {
+                {QStringLiteral("name"), fi.fileName()},
+                {QStringLiteral("path"), fi.absoluteFilePath()},
+                {QStringLiteral("isDir"), true},
+                {QStringLiteral("isAudio"), false},
+                {QStringLiteral("isVideo"), false},
+                {QStringLiteral("sizeText"), QStringLiteral("Folder")},
+            });
+            continue;
+        }
+        const QString ext = fi.suffix().toLower();
+        const bool is_audio = core::MediaClassifier::IsAudioExtension(ext);
+        const bool is_video = core::MediaClassifier::IsVideoExtension(ext);
+        const bool is_playlist = core::MediaClassifier::IsPlaylistExtension(ext);
+        if (!is_audio && !is_video && !is_playlist) {
+            continue;
+        }
+        const qint64 bytes = fi.size();
+        QString size_text;
+        if (bytes >= 1024 * 1024 * 1024) {
+            size_text = QStringLiteral("%1 GiB").arg(static_cast<double>(bytes) / (1024.0 * 1024.0 * 1024.0), 0, 'f', 1);
+        } else if (bytes >= 1024 * 1024) {
+            size_text = QStringLiteral("%1 MiB").arg(static_cast<double>(bytes) / (1024.0 * 1024.0), 0, 'f', 1);
+        } else {
+            size_text = QStringLiteral("%1 KiB").arg(std::max<qint64>(1, bytes / 1024));
+        }
+
+        m_file_entries.append(QVariantMap {
+            {QStringLiteral("name"), fi.fileName()},
+            {QStringLiteral("path"), fi.absoluteFilePath()},
+            {QStringLiteral("isDir"), false},
+            {QStringLiteral("isAudio"), is_audio},
+            {QStringLiteral("isVideo"), is_video},
+            {QStringLiteral("sizeText"), size_text},
+        });
+    }
+
+    Q_EMIT filesBrowserChanged();
+}
+
+void AppController::browseParentDirectory() {
+    QDir dir(m_current_browse_dir);
+    if (dir.cdUp()) {
+        browseDirectory(dir.absolutePath());
+    }
+}
+
+void AppController::playFolder(const QString &dir_path) {
+    const QString target = dir_path.isEmpty() ? m_current_browse_dir : dir_path;
+    if (target.isEmpty()) {
+        return;
+    }
+    openUrls({QUrl::fromLocalFile(target)});
+}
+
+bool AppController::addRadioStation(const QString &name,
+                                    const QString &url,
+                                    const QString &genre,
+                                    const QString &country,
+                                    const QString &logo_url) {
+    const auto validated = core::resolve_user_media_input(url, QDir::currentPath(), false);
+    if (!validated || validated->isLocalFile()) {
+        m_last_error = QStringLiteral("Please enter a valid internet radio stream URL (http/https/rtsp/etc.).");
+        Q_EMIT lastErrorChanged();
+        return false;
+    }
+    library::RadioStationRecord rec {
+        .id = 0,
+        .name = name.trimmed().isEmpty() ? validated->host() : name.trimmed(),
+        .url = validated->toString(),
+        .genre = genre.trimmed(),
+        .country = country.trimmed(),
+        .logo_url = logo_url.trimmed(),
+    };
+    const bool ok = m_database && m_database->UpsertRadioStation(rec);
+    if (ok) {
+        RefreshRadioStations();
+    }
+    return ok;
+}
+
+bool AppController::updateRadioStation(qint64 id,
+                                       const QString &name,
+                                       const QString &url,
+                                       const QString &genre,
+                                       const QString &country,
+                                       const QString &logo_url) {
+    const auto validated = core::resolve_user_media_input(url, QDir::currentPath(), false);
+    if (!validated || validated->isLocalFile()) {
+        m_last_error = QStringLiteral("Please enter a valid internet radio stream URL.");
+        Q_EMIT lastErrorChanged();
+        return false;
+    }
+    library::RadioStationRecord rec {
+        .id = id,
+        .name = name.trimmed().isEmpty() ? validated->host() : name.trimmed(),
+        .url = validated->toString(),
+        .genre = genre.trimmed(),
+        .country = country.trimmed(),
+        .logo_url = logo_url.trimmed(),
+    };
+    const bool ok = m_database && m_database->UpdateRadioStation(rec);
+    if (ok) {
+        RefreshRadioStations();
+    }
+    return ok;
+}
+
+bool AppController::deleteRadioStation(qint64 id) {
+    const bool ok = m_database && m_database->DeleteRadioStation(id);
+    if (ok) {
+        RefreshRadioStations();
+    }
+    return ok;
+}
+
+void AppController::playRadioStation(const QString &url, const QString &name, const QString &logo_url) {
+    CancelPendingPlaylistFetch();
+    const auto validated = core::resolve_user_media_input(url, QDir::currentPath(), false);
+    if (!validated) {
+        m_last_error = core::validation_error_to_string(validated.error());
+        Q_EMIT lastErrorChanged();
+        return;
+    }
+    clearError();
+    media::QueueItem item;
+    item.url = *validated;
+    item.title = name.trimmed().isEmpty() ? validated->host() : name.trimmed();
+    item.artist = QStringLiteral("Internet Radio");
+    item.cover_art_url = logo_url.trimmed();
+    item.kind = core::MediaKind::AUDIO;
+    SetIptvGuideOpen(false);
+    m_queue->SetItems({std::move(item)}, 0);
+}
+
+int AppController::importRadioPlaylist(const QUrl &file_url) {
+    const QString local = file_url.isLocalFile() ? file_url.toLocalFile() : file_url.toString();
+    const auto parsed = media::PlaylistIo::LoadFromFile(local);
+    if (!parsed) {
+        m_last_error = parsed.error();
+        Q_EMIT lastErrorChanged();
+        return 0;
+    }
+    int added = 0;
+    for (const auto &item : *parsed) {
+        if (item.url.isLocalFile()) {
+            continue;
+        }
+        library::RadioStationRecord rec {
+            .id = 0,
+            .name = item.title.isEmpty() ? item.url.host() : item.title,
+            .url = item.url.toString(),
+            .genre = item.group_title,
+            .country = {},
+            .logo_url = item.cover_art_url,
+        };
+        if (m_database && m_database->UpsertRadioStation(rec)) {
+            ++added;
+        }
+    }
+    RefreshRadioStations();
+    return added;
+}
+
+void AppController::searchOnlineRadio(const QString &query) {
+    ++m_radio_req_seq;
+    const std::uint64_t req_seq = m_radio_req_seq;
+    if (m_active_radio_reply) {
+        m_active_radio_reply->abort();
+        m_active_radio_reply.clear();
+    }
+
+    const QString q = query.trimmed();
+    if (q.isEmpty()) {
+        m_online_radio_results.clear();
+        m_radio_searching = false;
+        Q_EMIT onlineRadioChanged();
+        return;
+    }
+
+    m_radio_searching = true;
+    Q_EMIT onlineRadioChanged();
+
+    QUrl api_url(QStringLiteral("https://de1.api.radio-browser.info/json/stations/search"));
+    QUrlQuery params;
+    params.addQueryItem(QStringLiteral("name"), q);
+    params.addQueryItem(QStringLiteral("limit"), QStringLiteral("30"));
+    params.addQueryItem(QStringLiteral("hidebroken"), QStringLiteral("true"));
+    params.addQueryItem(QStringLiteral("order"), QStringLiteral("clickcount"));
+    params.addQueryItem(QStringLiteral("reverse"), QStringLiteral("true"));
+    api_url.setQuery(params);
+
+    QNetworkRequest req(api_url);
+    req.setTransferTimeout(10000);
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Dobar/") + QString(core::APP_VERSION));
+
+    QNetworkReply *reply = m_net_manager->get(req);
+    m_active_radio_reply = reply;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, req_seq] {
+        reply->deleteLater();
+        if (m_active_radio_reply == reply) {
+            m_active_radio_reply.clear();
+        }
+        if (req_seq != m_radio_req_seq) {
+            return;
+        }
+        m_radio_searching = false;
+        m_online_radio_results.clear();
+
+        if (reply->error() == QNetworkReply::NoError) {
+            const QJsonDocument doc = QJsonDocument::fromJson(reply->read(2 * 1024 * 1024));
+            if (doc.isArray()) {
+                for (const QJsonValue &val : doc.array()) {
+                    const QJsonObject obj = val.toObject();
+                    const QString stream_url = obj.value(QStringLiteral("url_resolved")).toString().trimmed();
+                    const QString fallback_url = obj.value(QStringLiteral("url")).toString().trimmed();
+                    const QString final_url = stream_url.isEmpty() ? fallback_url : stream_url;
+                    if (final_url.isEmpty()) {
+                        continue;
+                    }
+                    const QUrl parsed_url(final_url);
+                    if (!parsed_url.isValid() || (parsed_url.scheme() != QLatin1StringView("http")
+                                                  && parsed_url.scheme() != QLatin1StringView("https"))) {
+                        continue;
+                    }
+                    m_online_radio_results.append(QVariantMap {
+                        {QStringLiteral("name"), obj.value(QStringLiteral("name")).toString().trimmed()},
+                        {QStringLiteral("url"), final_url},
+                        {QStringLiteral("genre"), obj.value(QStringLiteral("tags")).toString().section(u',', 0, 1).trimmed()},
+                        {QStringLiteral("country"), obj.value(QStringLiteral("country")).toString().trimmed()},
+                        {QStringLiteral("bitrate"), obj.value(QStringLiteral("bitrate")).toInt()},
+                        {QStringLiteral("logoUrl"), obj.value(QStringLiteral("favicon")).toString().trimmed()},
+                    });
+                }
+            }
+        }
+        Q_EMIT onlineRadioChanged();
+    });
+}
+
 void AppController::playTrackAt(int row) {
+    CancelPendingPlaylistFetch();
     const auto &records = m_track_model->Records();
     if (row < 0 || row >= static_cast<int>(records.size())) {
         return;
@@ -896,6 +1335,7 @@ void AppController::playTrackAt(int row) {
 }
 
 void AppController::playAlbum(const QString &album_name) {
+    CancelPendingPlaylistFetch();
     const auto records = m_database->QueryTracks({}, {}, album_name, {});
     if (records.empty()) {
         return;
@@ -918,6 +1358,7 @@ void AppController::playAlbum(const QString &album_name) {
 }
 
 void AppController::playArtist(const QString &artist_name) {
+    CancelPendingPlaylistFetch();
     const auto records = m_database->QueryTracks({}, artist_name, {}, {});
     if (records.empty()) {
         return;
@@ -1031,6 +1472,13 @@ void AppController::ActivateQueueItem(const media::QueueItem &item) {
 
     m_lyrics->LoadForMedia(item.url);
     m_settings->recordRecentFile(item.url.toString());
+    if (item.url.isLocalFile() && m_database && m_database->IsOpen()) {
+        m_database->RecordPlay(item.url.toLocalFile());
+        if (m_track_list_mode == QLatin1StringView("recent")
+            || m_track_list_mode == QLatin1StringView("frequent")) {
+            RefreshLibraryViews();
+        }
+    }
 
     if (m_engine) {
         m_engine->SetVideoEnabled(!m_settings->PinAudioOnly());
@@ -1060,14 +1508,45 @@ void AppController::RefreshLibraryViews() {
     if (!m_database || !m_database->IsOpen()) {
         return;
     }
-    m_track_model->Refresh(m_search_query, m_artist_filter, m_album_filter);
+    m_track_model->Refresh(m_search_query, m_artist_filter, m_album_filter, m_genre_filter, m_track_list_mode);
     m_album_model->Refresh(m_search_query, m_artist_filter);
     m_artist_model->Refresh(m_search_query);
+
+    m_genres.clear();
+    const auto genre_rows = m_database->QueryGenres();
+    m_genres.reserve(static_cast<qsizetype>(genre_rows.size()));
+    for (const auto &g : genre_rows) {
+        m_genres.append(QVariantMap {
+            {QStringLiteral("name"), g.name},
+            {QStringLiteral("trackCount"), g.track_count},
+        });
+    }
 
     m_total_tracks = m_database->TrackCount();
     m_total_albums = m_database->AlbumCount();
     m_total_artists = m_database->ArtistCount();
     Q_EMIT libraryStatsChanged();
+}
+
+void AppController::RefreshRadioStations() {
+    m_radio_stations.clear();
+    if (!m_database || !m_database->IsOpen()) {
+        Q_EMIT radioStationsChanged();
+        return;
+    }
+    const auto rows = m_database->QueryRadioStations();
+    m_radio_stations.reserve(static_cast<qsizetype>(rows.size()));
+    for (const auto &s : rows) {
+        m_radio_stations.append(QVariantMap {
+            {QStringLiteral("id"), static_cast<qint64>(s.id)},
+            {QStringLiteral("name"), s.name},
+            {QStringLiteral("url"), s.url},
+            {QStringLiteral("genre"), s.genre},
+            {QStringLiteral("country"), s.country},
+            {QStringLiteral("logoUrl"), s.logo_url},
+        });
+    }
+    Q_EMIT radioStationsChanged();
 }
 
 void AppController::UpdateSleepInhibition() {

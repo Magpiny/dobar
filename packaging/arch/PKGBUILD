@@ -1,6 +1,6 @@
 # Maintainer: Wanjare Samuel <samuelwanjare@protonmail.com>
 pkgname=dobar
-pkgver=1.0.0
+pkgver=1.1.0
 pkgrel=1
 pkgdesc="Lightweight cross-platform Music Library & Video Player (Pure Qt6 + C++23)"
 arch=('x86_64' 'aarch64')
@@ -9,8 +9,6 @@ license=('GPL-3.0-or-later')
 depends=(
   'qt6-base'
   'qt6-declarative'
-  'qt6-multimedia'
-  'qt6-multimedia-ffmpeg'
   'mpv'
   'taglib'
   'sqlite'

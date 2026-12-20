@@ -228,7 +228,7 @@ QQC2.Popup {
             RowLayout {
                 Layout.fillWidth: true
                 Text {
-                    text: "Engine: " + Dobar.engineName + " · " + Dobar.totalTracks + " tracks indexed"
+                    text: Dobar.totalTracks + (Dobar.totalTracks === 1 ? " track indexed" : " tracks indexed")
                     font.pixelSize: 12
                     color: MdlTheme.textMuted
                     elide: Text.ElideRight

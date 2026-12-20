@@ -10,6 +10,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "media/mpv_engine.hpp"
+#include "media/mpv_video_item.hpp"
 
 #if DOBAR_HAS_MPV
 
@@ -47,6 +48,7 @@ enum PropertyUserData : std::uint64_t {
     PROP_AUDIO_PARAMS_SR,
     PROP_EOF_REACHED,
     PROP_PAUSED_FOR_CACHE,
+    PROP_AUDIO_DEVICE_LIST,
 };
 
 [[nodiscard]] QString mpv_node_to_qstring(const mpv_node &node) {
@@ -65,17 +67,21 @@ MpvEngine::MpvEngine(QObject *parent)
         return;
     }
 
-    // High-performance 4K/8K & IPTV playback configuration:
-    // - hwdec=auto-safe + hwdec-extra-frames=8 prevents VA-API surface pool exhaustion on long 4K/8K files
-    // - vd-lavc-threads=0 uses all CPU cores if software decoding is needed (e.g. 8K AV1/HEVC)
-    // - opengl-pbo=yes enables async GPU frame uploads; video-sync=audio keeps rock-solid A/V sync
-    // - hr-seek=no enables instant keyframe scrubbing on multi-gigabyte videos
+    // High-performance, low-RAM (<200 MiB) 4K/8K & IPTV playback configuration:
+    // - Zero-copy GPU decode (VA-API on Linux Mesa, D3D11VA on Windows, VideoToolbox on macOS)
+    // - hwdec-extra-frames=4 prevents VA-API surface pool exhaustion without wasting 4K VRAM
+    // - opengl-pbo=yes enables async GPU uploads; video-sync=audio keeps rock-solid A/V sync
+    // - hr-seek=no + absolute+keyframes gives instant, stutter-free scrubbing on 2.6GB+ videos
     mpv_set_option_string(m_mpv, "terminal", "no");
     mpv_set_option_string(m_mpv, "osd-level", "0");
     mpv_set_option_string(m_mpv, "vo", "libmpv");
+#if defined(Q_OS_UNIX) && !defined(Q_OS_DARWIN)
+    mpv_set_option_string(m_mpv, "hwdec", "vaapi,auto-safe");
+#else
     mpv_set_option_string(m_mpv, "hwdec", "auto-safe");
+#endif
     mpv_set_option_string(m_mpv, "hwdec-codecs", "all");
-    mpv_set_option_string(m_mpv, "hwdec-extra-frames", "8");
+    mpv_set_option_string(m_mpv, "hwdec-extra-frames", "4");
     mpv_set_option_string(m_mpv, "vd-lavc-threads", "0");
     mpv_set_option_string(m_mpv, "vd-lavc-fast", "yes");
     mpv_set_option_string(m_mpv, "opengl-pbo", "yes");
@@ -84,9 +90,9 @@ MpvEngine::MpvEngine(QObject *parent)
     mpv_set_option_string(m_mpv, "hr-seek", "no");
     mpv_set_option_string(m_mpv, "hr-seek-framedrop", "yes");
     mpv_set_option_string(m_mpv, "demuxer-seekable-cache", "yes");
-    mpv_set_option_string(m_mpv, "demuxer-max-bytes", "128MiB");
-    mpv_set_option_string(m_mpv, "demuxer-max-back-bytes", "32MiB");
-    mpv_set_option_string(m_mpv, "demuxer-readahead-secs", "20");
+    mpv_set_option_string(m_mpv, "demuxer-max-bytes", "24MiB");
+    mpv_set_option_string(m_mpv, "demuxer-max-back-bytes", "8MiB");
+    mpv_set_option_string(m_mpv, "demuxer-readahead-secs", "6");
     mpv_set_option_string(m_mpv, "keepaspect", "yes");
     mpv_set_option_string(m_mpv, "video-unscaled", "no");
     mpv_set_option_string(m_mpv, "gapless-audio", "yes");
@@ -109,9 +115,10 @@ MpvEngine::MpvEngine(QObject *parent)
     m_seek_coalesce_timer.setInterval(45);
     connect(&m_seek_coalesce_timer, &QTimer::timeout, this, &MpvEngine::FlushCoalescedSeek);
 
-    // Mid-stream buffering stall detector (10s per stall) & exponential-backoff retry loop (5 retries)
+    // Mid-stream buffering stall detector (18s per stall so slow CDNs aren't killed mid-handshake)
+    // + exponential-backoff retry loop (5 retries)
     m_buffer_stall_timer.setSingleShot(true);
-    m_buffer_stall_timer.setInterval(10000);
+    m_buffer_stall_timer.setInterval(18000);
     connect(&m_buffer_stall_timer, &QTimer::timeout, this, &MpvEngine::OnBufferStallTimeout);
 
     m_retry_delay_timer.setSingleShot(true);
@@ -153,11 +160,14 @@ MpvEngine::MpvEngine(QObject *parent)
     mpv_observe_property(m_mpv, PROP_AUDIO_PARAMS_SR, "audio-params/samplerate", MPV_FORMAT_INT64);
     mpv_observe_property(m_mpv, PROP_EOF_REACHED, "eof-reached", MPV_FORMAT_FLAG);
     mpv_observe_property(m_mpv, PROP_PAUSED_FOR_CACHE, "paused-for-cache", MPV_FORMAT_FLAG);
+    mpv_observe_property(m_mpv, PROP_AUDIO_DEVICE_LIST, "audio-device-list", MPV_FORMAT_NODE);
 
     mpv_set_wakeup_callback(m_mpv, &MpvEngine::OnMpvWakeup, this);
 }
 
 MpvEngine::~MpvEngine() {
+    MpvVideoItem::SetSharedMpvHandle(nullptr);
+    MpvVideoItem::SetSharedMpvEngine(nullptr);
     if (m_mpv) {
         mpv_set_wakeup_callback(m_mpv, nullptr, nullptr);
         mpv_terminate_destroy(m_mpv);
@@ -216,26 +226,39 @@ void MpvEngine::Load(const QUrl &url) {
     m_seekable = true;
     Q_EMIT seekableChanged(true);
 
-    // Adaptive buffering: resilient reconnect + rebuffer for IPTV / network streams vs snappy local cache
+    // Adaptive buffering: lean 24MiB cache for local SSD/HDD (OS page cache handles the rest)
+    // vs low-latency HTTP keep-alive + live-edge cushioned buffer for IPTV / HLS streams
     if (!url.isLocalFile()) {
         SetBufferingState(true, QStringLiteral("Buffering stream…"));
         mpv_set_property_string(m_mpv, "cache", "yes");
         mpv_set_property_string(m_mpv, "cache-pause", "yes");
-        mpv_set_property_string(m_mpv, "cache-pause-initial", "yes");
-        mpv_set_property_string(m_mpv, "cache-pause-wait", "3");
-        mpv_set_property_string(m_mpv, "demuxer-readahead-secs", "30");
-        mpv_set_option_string(
+        mpv_set_property_string(m_mpv, "cache-pause-initial", "no");
+        mpv_set_property_string(m_mpv, "cache-pause-wait", "1");
+        mpv_set_property_string(m_mpv, "demuxer-max-bytes", "48MiB");
+        mpv_set_property_string(m_mpv, "demuxer-max-back-bytes", "16MiB");
+        mpv_set_property_string(m_mpv, "demuxer-readahead-secs", "20");
+        // Reuse TCP/TLS sockets across HLS segments (eliminates per-segment handshake stalls),
+        // start 3 segments behind live edge for jitter cushion, and retry transient 5xx/429 only.
+        mpv_set_property_string(
             m_mpv,
             "stream-lavf-o",
-            "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=4xx,5xx,reconnect_delay_max=5");
+            "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=429,500,502,503,504,reconnect_delay_max=3,http_persistent=1,multiple_requests=1");
+        mpv_set_property_string(
+            m_mpv,
+            "demuxer-lavf-o",
+            "http_persistent=1,http_multiple=1,live_start_index=-3,reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_delay_max=3");
         m_buffer_stall_timer.start();
     } else {
         SetBufferingState(false);
         mpv_set_property_string(m_mpv, "cache", "auto");
         mpv_set_property_string(m_mpv, "cache-pause", "no");
-        mpv_set_property_string(m_mpv, "demuxer-readahead-secs", "20");
+        mpv_set_property_string(m_mpv, "demuxer-max-bytes", "24MiB");
+        mpv_set_property_string(m_mpv, "demuxer-max-back-bytes", "8MiB");
+        mpv_set_property_string(m_mpv, "demuxer-readahead-secs", "6");
+        mpv_set_property_string(m_mpv, "demuxer-lavf-o", "");
     }
 
+    mpv_set_property_string(m_mpv, "sub-visibility", m_subtitles_enabled ? "yes" : "no");
     const QByteArray target = url.isLocalFile() ? url.toLocalFile().toUtf8() : url.toString().toUtf8();
     int unpause = 0;
     mpv_set_property_async(m_mpv, 0, "pause", MPV_FORMAT_FLAG, &unpause);
@@ -418,6 +441,7 @@ void MpvEngine::SetVideoEnabled(bool enabled) {
 }
 
 void MpvEngine::SetSubtitlesEnabled(bool enabled) {
+    m_subtitles_enabled = enabled;
     if (!m_mpv) {
         return;
     }
@@ -639,6 +663,8 @@ void MpvEngine::HandlePropertyChange(mpv_event_property *prop) {
             RefreshTrackList();
         } else if (std::strcmp(prop->name, "metadata") == 0) {
             RefreshMetadata();
+        } else if (std::strcmp(prop->name, "audio-device-list") == 0) {
+            Q_EMIT audioDevicesChanged();
         }
         break;
     }
@@ -710,6 +736,7 @@ void MpvEngine::ExecuteStreamRetry() {
     if (!m_mpv || m_source.isEmpty()) {
         return;
     }
+    mpv_set_property_string(m_mpv, "sub-visibility", m_subtitles_enabled ? "yes" : "no");
     const QByteArray target = m_source.toString().toUtf8();
     int unpause = 0;
     mpv_set_property_async(m_mpv, 0, "pause", MPV_FORMAT_FLAG, &unpause);

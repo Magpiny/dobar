@@ -11,14 +11,22 @@
 
 #include "media/audio_device_manager.hpp"
 
+#if DOBAR_HAS_MPV
+#include "media/mpv_video_item.hpp"
+#include <mpv/client.h>
+#include <cstring>
+#else
 #include <QAudioDevice>
+#endif
 #include <QVariantMap>
 
 namespace dobar::media {
 
 AudioDeviceManager::AudioDeviceManager(QObject *parent)
     : QObject(parent) {
+#if !DOBAR_HAS_MPV
     connect(&m_media_devices, &QMediaDevices::audioOutputsChanged, this, &AudioDeviceManager::RefreshDevices);
+#endif
     RefreshDevices();
 }
 
@@ -80,6 +88,50 @@ QVariantList AudioDeviceManager::presetBandsVariant(const QString &preset_name) 
 
 void AudioDeviceManager::RefreshDevices() {
     QVariantList list;
+#if DOBAR_HAS_MPV
+    if (mpv_handle *mpv = MpvVideoItem::SharedMpvHandle()) {
+        mpv_node node {};
+        if (mpv_get_property(mpv, "audio-device-list", MPV_FORMAT_NODE, &node) >= 0) {
+            if (node.format == MPV_FORMAT_NODE_ARRAY && node.u.list) {
+                for (int i = 0; i < node.u.list->num; ++i) {
+                    const mpv_node &entry = node.u.list->values[i];
+                    if (entry.format != MPV_FORMAT_NODE_MAP || !entry.u.list) {
+                        continue;
+                    }
+                    QString id;
+                    QString desc;
+                    for (int j = 0; j < entry.u.list->num; ++j) {
+                        const char *key = entry.u.list->keys[j];
+                        const mpv_node &val = entry.u.list->values[j];
+                        if (val.format == MPV_FORMAT_STRING && val.u.string) {
+                            if (std::strcmp(key, "name") == 0) {
+                                id = QString::fromUtf8(val.u.string);
+                            } else if (std::strcmp(key, "description") == 0) {
+                                desc = QString::fromUtf8(val.u.string);
+                            }
+                        }
+                    }
+                    if (!id.isEmpty()) {
+                        const bool is_auto = (id == QLatin1StringView("auto"));
+                        list.append(QVariantMap {
+                            {QStringLiteral("id"), id},
+                            {QStringLiteral("description"), desc.isEmpty() ? id : desc},
+                            {QStringLiteral("isDefault"), is_auto},
+                        });
+                    }
+                }
+            }
+            mpv_free_node_contents(&node);
+        }
+    }
+    if (list.isEmpty()) {
+        list.append(QVariantMap {
+            {QStringLiteral("id"), QStringLiteral("auto")},
+            {QStringLiteral("description"), QStringLiteral("System Default Output")},
+            {QStringLiteral("isDefault"), true},
+        });
+    }
+#else
     list.append(QVariantMap {
         {QStringLiteral("id"), QStringLiteral("auto")},
         {QStringLiteral("description"), QStringLiteral("System Default Output")},
@@ -94,6 +146,7 @@ void AudioDeviceManager::RefreshDevices() {
             {QStringLiteral("isDefault"), dev.isDefault()},
         });
     }
+#endif
 
     m_devices = std::move(list);
     Q_EMIT devicesChanged();

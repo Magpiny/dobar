@@ -123,7 +123,11 @@ TrackRecord LibraryScanner::ReadTrackMetadata(const QString &file_path, const QS
     rec.title = fi.completeBaseName();
     rec.codec = fi.suffix().toUpper();
 
+#ifdef Q_OS_WIN
+    TagLib::FileRef ref(reinterpret_cast<const wchar_t *>(rec.path.utf16()), true, TagLib::AudioProperties::Fast);
+#else
     TagLib::FileRef ref(rec.path.toUtf8().constData(), true, TagLib::AudioProperties::Fast);
+#endif
     if (!ref.isNull() && ref.file()) {
         if (const TagLib::Tag *tag = ref.tag()) {
             const QString t = QString::fromStdString(tag->title().to8Bit(true)).trimmed();
@@ -192,8 +196,10 @@ void LibraryScanner::RunScan(core::stop_token stop_token, QStringList folders) {
     const QHash<QString, std::int64_t> existing = m_database->LoadPathMtimes();
     QSet<QString> seen_paths;
     int processed = 0;
+    int batch_count = 0;
+    constexpr int TX_BATCH_SIZE = 250;
 
-    m_database->BeginTransaction();
+    bool tx_open = m_database->BeginTransaction();
 
     for (const QString &root : folders) {
         if (stop_token.stop_requested()) {
@@ -225,6 +231,15 @@ void LibraryScanner::RunScan(core::stop_token stop_token, QStringList folders) {
             TrackRecord rec = ReadTrackMetadata(abs_path, m_cover_cache_dir);
             m_database->UpsertTrack(rec);
             ++processed;
+            ++batch_count;
+
+            if (batch_count >= TX_BATCH_SIZE) {
+                if (tx_open) {
+                    m_database->CommitTransaction();
+                    tx_open = m_database->BeginTransaction();
+                }
+                batch_count = 0;
+            }
 
             if ((processed % 50) == 0) {
                 m_scanned_count.store(processed, std::memory_order_release);
@@ -242,7 +257,9 @@ void LibraryScanner::RunScan(core::stop_token stop_token, QStringList folders) {
         }
     }
 
-    m_database->CommitTransaction();
+    if (tx_open) {
+        m_database->CommitTransaction();
+    }
 
     const int total = m_database->TrackCount();
     m_scanned_count.store(total, std::memory_order_release);

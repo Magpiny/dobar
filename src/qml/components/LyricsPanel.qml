@@ -7,8 +7,8 @@ Item {
     id: root
 
     property bool centeredStyle: true
-    property color activeTextColor: "#FBF9F5"
-    property color inactiveTextColor: Qt.rgba(0.95, 0.93, 0.90, 0.62)
+    property color activeTextColor: "#FFFFFF"
+    property color inactiveTextColor: Qt.rgba(0.98, 0.96, 0.94, 0.86)
     property bool userScrolling: false
 
     Timer {
@@ -186,7 +186,7 @@ Item {
                 }
                 Behavior on color { ColorAnimation { duration: 220 } }
 
-                opacity: parent.edgeFade * (parent.isActive ? 1.0 : (parent.isHeader ? 0.78 : 0.62))
+                opacity: parent.edgeFade * (parent.isActive ? 1.0 : (parent.isHeader ? 0.88 : 0.82))
                 Behavior on opacity { NumberAnimation { duration: 220 } }
             }
 
@@ -208,19 +208,19 @@ Item {
         }
     }
 
-    // Subtle Live Lyrics Sync Fine-Tune Bar (shifted slightly left for clean Volume popup clearance)
+    // Subtle Live Lyrics Sync Fine-Tune Bar (anchored bottom-left so Volume popup on bottom-right never overlaps)
     Rectangle {
         visible: Dobar.lyrics.hasLyrics
         anchors.bottom: parent.bottom
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.horizontalCenterOffset: -36
+        anchors.left: parent.left
+        anchors.leftMargin: MdlTheme.space3
         anchors.bottomMargin: MdlTheme.space2
         implicitWidth: syncRow.implicitWidth + MdlTheme.space3 * 2
         height: 30
         radius: 15
-        color: Qt.alpha(MdlTheme.surfaceElev, 0.80)
+        color: Qt.alpha(MdlTheme.surfaceElev, 0.84)
         border.width: 1
-        border.color: Qt.rgba(1, 1, 1, 0.14)
+        border.color: Qt.rgba(1, 1, 1, 0.16)
 
         RowLayout {
             id: syncRow

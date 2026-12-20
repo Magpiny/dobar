@@ -27,10 +27,10 @@ Window {
         title: "Open Audio, Video, or Playlist"
         fileMode: Dialogs.FileDialog.OpenFiles
         nameFilters: [
-            "All Media (*.flac *.mp3 *.opus *.ogg *.m4a *.aac *.wav *.wv *.mkv *.mp4 *.webm *.mov *.avi *.m3u *.m3u8 *.pls)",
-            "Audio Files (*.flac *.mp3 *.opus *.ogg *.m4a *.aac *.wav *.wv *.ape *.alac)",
-            "Video Files (*.mkv *.mp4 *.webm *.mov *.avi *.m4v *.ts *.ogv)",
-            "Playlists (*.m3u *.m3u8 *.pls)",
+            "All Media (*.flac *.mp3 *.opus *.ogg *.oga *.m4a *.aac *.wav *.wv *.ape *.alac *.aiff *.aif *.wma *.mka *.dsf *.mkv *.mp4 *.m4v *.webm *.mov *.avi *.mpg *.mpeg *.ts *.m2ts *.ogv *.wmv *.flv *.3gp *.vob *.m3u *.m3u8 *.pls *.xspf)",
+            "Audio Files (*.flac *.mp3 *.opus *.ogg *.oga *.m4a *.aac *.wav *.wv *.ape *.alac *.aiff *.aif *.wma *.mka *.dsf)",
+            "Video Files (*.mkv *.mp4 *.m4v *.webm *.mov *.avi *.mpg *.mpeg *.ts *.m2ts *.ogv *.wmv *.flv *.3gp *.vob)",
+            "Playlists (*.m3u *.m3u8 *.pls *.xspf)",
             "All Files (*)"
         ]
         onAccepted: Dobar.openUrls(selectedFiles)

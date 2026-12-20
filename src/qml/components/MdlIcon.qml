@@ -257,6 +257,102 @@ Canvas {
             ctx.roundedRect(13.5, 13.5, 7, 7, 1.5, 1.5)
             ctx.stroke()
             break
+        case "now-playing":
+            ctx.beginPath()
+            ctx.moveTo(4, 7); ctx.lineTo(20, 7)
+            ctx.moveTo(11, 12); ctx.lineTo(20, 12)
+            ctx.moveTo(11, 17); ctx.lineTo(20, 17)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.moveTo(4, 11); ctx.lineTo(9, 14.5); ctx.lineTo(4, 18); ctx.closePath()
+            ctx.fill()
+            break
+        case "recent":
+            ctx.beginPath()
+            ctx.arc(12, 12, 8, 0, Math.PI * 2)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.moveTo(12, 7.5); ctx.lineTo(12, 12); ctx.lineTo(15.5, 14)
+            ctx.stroke()
+            break
+        case "frequent":
+            ctx.fillRect(4.5, 14, 3, 6)
+            ctx.fillRect(10.5, 9.5, 3, 10.5)
+            ctx.fillRect(16.5, 5, 3, 15)
+            break
+        case "albums":
+            ctx.beginPath()
+            ctx.roundedRect(4, 4, 16, 16, 2.5, 2.5)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.arc(12, 12, 3.8, 0, Math.PI * 2)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.arc(12, 12, 1.2, 0, Math.PI * 2)
+            ctx.fill()
+            break
+        case "artists":
+            ctx.beginPath()
+            ctx.arc(12, 8.2, 3.6, 0, Math.PI * 2)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.arc(12, 20, 7, Math.PI * 1.15, Math.PI * 1.85)
+            ctx.stroke()
+            break
+        case "tracks":
+            ctx.beginPath()
+            ctx.moveTo(10, 16.5); ctx.lineTo(10, 6); ctx.lineTo(19, 4.5); ctx.lineTo(19, 14.5)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.arc(7.5, 17, 2.5, 0, Math.PI * 2); ctx.fill()
+            ctx.beginPath()
+            ctx.arc(16.5, 15, 2.5, 0, Math.PI * 2); ctx.fill()
+            break
+        case "radio":
+            ctx.beginPath()
+            ctx.roundedRect(3.5, 8.5, 17, 11.5, 2, 2)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.moveTo(6.5, 8.5); ctx.lineTo(16, 4)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.arc(9, 14.2, 2.6, 0, Math.PI * 2)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.moveTo(14.5, 12.5); ctx.lineTo(17.5, 12.5)
+            ctx.moveTo(14.5, 15.8); ctx.lineTo(17.5, 15.8)
+            ctx.stroke()
+            break
+        case "genre-star":
+            ctx.beginPath()
+            ctx.arc(12, 12, 8.5, 0, Math.PI * 2)
+            ctx.stroke()
+            ctx.beginPath()
+            for (let i = 0; i < 5; ++i) {
+                const outerA = -Math.PI / 2 + i * (2 * Math.PI / 5)
+                const innerA = outerA + Math.PI / 5
+                const ox = 12 + Math.cos(outerA) * 5.2
+                const oy = 12 + Math.sin(outerA) * 5.2
+                const ix = 12 + Math.cos(innerA) * 2.2
+                const iy = 12 + Math.sin(innerA) * 2.2
+                if (i === 0) ctx.moveTo(ox, oy)
+                else ctx.lineTo(ox, oy)
+                ctx.lineTo(ix, iy)
+            }
+            ctx.closePath()
+            ctx.fill()
+            break
+        case "drive":
+            ctx.beginPath()
+            ctx.roundedRect(3.5, 6.5, 17, 11, 2, 2)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.moveTo(3.5, 13.5); ctx.lineTo(20.5, 13.5)
+            ctx.stroke()
+            ctx.beginPath()
+            ctx.arc(17, 15.5, 1.1, 0, Math.PI * 2)
+            ctx.fill()
+            break
         }
     }
 }

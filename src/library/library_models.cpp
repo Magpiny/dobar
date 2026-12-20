@@ -66,6 +66,8 @@ QVariant TrackListModel::data(const QModelIndex &index, int role) const {
         return core::format_audio_badge(r.codec, r.bitrate_kbps, r.sample_rate_hz, r.bit_depth);
     case CoverArtUrlRole:
         return cover_to_url(r.cover_art_path);
+    case PlayCountRole:
+        return r.play_count;
     default:
         return {};
     }
@@ -84,18 +86,26 @@ QHash<int, QByteArray> TrackListModel::roleNames() const {
         {DurationTextRole, "durationText"},
         {AudioBadgeRole, "audioBadge"},
         {CoverArtUrlRole, "coverArtUrl"},
+        {PlayCountRole, "playCount"},
     };
 }
 
 void TrackListModel::Refresh(const QString &search,
                              const QString &artist_filter,
                              const QString &album_filter,
-                             const QString &genre_filter) {
+                             const QString &genre_filter,
+                             const QString &mode) {
     if (!m_db || !m_db->IsOpen()) {
         return;
     }
     beginResetModel();
-    m_tracks = m_db->QueryTracks(search, artist_filter, album_filter, genre_filter);
+    if (mode == QLatin1StringView("recent")) {
+        m_tracks = m_db->QueryRecentlyPlayed(search, 100);
+    } else if (mode == QLatin1StringView("frequent")) {
+        m_tracks = m_db->QueryFrequentlyPlayed(search, 100);
+    } else {
+        m_tracks = m_db->QueryTracks(search, artist_filter, album_filter, genre_filter);
+    }
     endResetModel();
     Q_EMIT countChanged();
 }

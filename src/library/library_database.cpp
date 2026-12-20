@@ -11,6 +11,7 @@
 
 #include "library/library_database.hpp"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 
@@ -136,7 +137,19 @@ std::expected<void, QString> LibraryDatabase::InitializeSchema() {
             codec TEXT NOT NULL DEFAULT '',
             replay_gain_db REAL NOT NULL DEFAULT 0.0,
             replay_gain_peak REAL NOT NULL DEFAULT 1.0,
-            cover_art_path TEXT NOT NULL DEFAULT ''
+            cover_art_path TEXT NOT NULL DEFAULT '',
+            play_count INTEGER NOT NULL DEFAULT 0,
+            last_played_at INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS radio_stations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            url TEXT NOT NULL UNIQUE,
+            genre TEXT NOT NULL DEFAULT '',
+            country TEXT NOT NULL DEFAULT '',
+            logo_url TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE INDEX IF NOT EXISTS idx_tracks_artist ON tracks(artist);
@@ -170,6 +183,11 @@ std::expected<void, QString> LibraryDatabase::InitializeSchema() {
     if (!ExecSimple(SCHEMA_SQL)) {
         return std::unexpected(QString::fromUtf8(sqlite3_errmsg(m_db)));
     }
+    // Safe migration for existing library.db files created prior to play history tracking
+    (void)ExecSimple("ALTER TABLE tracks ADD COLUMN play_count INTEGER NOT NULL DEFAULT 0;");
+    (void)ExecSimple("ALTER TABLE tracks ADD COLUMN last_played_at INTEGER NOT NULL DEFAULT 0;");
+    (void)ExecSimple("CREATE INDEX IF NOT EXISTS idx_tracks_last_played ON tracks(last_played_at DESC);");
+    (void)ExecSimple("CREATE INDEX IF NOT EXISTS idx_tracks_play_count ON tracks(play_count DESC);");
     return {};
 }
 
@@ -267,6 +285,22 @@ bool LibraryDatabase::RemoveTrackByPath(const QString &path) {
     return sqlite3_step(guard.stmt) == SQLITE_DONE;
 }
 
+bool LibraryDatabase::RecordPlay(const QString &path) {
+    std::scoped_lock lock(m_mutex);
+    if (!m_db || path.isEmpty()) {
+        return false;
+    }
+    StmtGuard guard;
+    static constexpr const char *SQL =
+        "UPDATE tracks SET play_count = play_count + 1, last_played_at = ?1 WHERE path = ?2;";
+    if (sqlite3_prepare_v2(m_db, SQL, -1, &guard.stmt, nullptr) != SQLITE_OK) {
+        return false;
+    }
+    sqlite3_bind_int64(guard.stmt, 1, QDateTime::currentSecsSinceEpoch());
+    bind_text(guard.stmt, 2, path);
+    return sqlite3_step(guard.stmt) == SQLITE_DONE;
+}
+
 std::vector<TrackRecord> LibraryDatabase::QueryTracks(const QString &search,
                                                       const QString &artist_filter,
                                                       const QString &album_filter,
@@ -281,7 +315,7 @@ std::vector<TrackRecord> LibraryDatabase::QueryTracks(const QString &search,
     QString sql = QStringLiteral(
         "SELECT t.id, t.path, t.mtime, t.title, t.artist, t.album_artist, t.album, t.genre, "
         "t.track_number, t.year, t.duration_ms, t.bitrate_kbps, t.sample_rate_hz, t.bit_depth, "
-        "t.codec, t.replay_gain_db, t.replay_gain_peak, t.cover_art_path "
+        "t.codec, t.replay_gain_db, t.replay_gain_peak, t.cover_art_path, t.play_count, t.last_played_at "
         "FROM tracks t ");
 
     QStringList conditions;
@@ -295,8 +329,13 @@ std::vector<TrackRecord> LibraryDatabase::QueryTracks(const QString &search,
     if (!album_filter.isEmpty()) {
         conditions.append(QStringLiteral("t.album = ?"));
     }
+    const bool unknown_genre = (genre_filter.compare(QLatin1StringView("Unknown"), Qt::CaseInsensitive) == 0);
     if (!genre_filter.isEmpty()) {
-        conditions.append(QStringLiteral("t.genre = ?"));
+        if (unknown_genre) {
+            conditions.append(QStringLiteral("(TRIM(t.genre) = '' OR LOWER(TRIM(t.genre)) = 'unknown')"));
+        } else {
+            conditions.append(QStringLiteral("LOWER(TRIM(t.genre)) = LOWER(?)"));
+        }
     }
 
     if (!conditions.isEmpty()) {
@@ -320,8 +359,8 @@ std::vector<TrackRecord> LibraryDatabase::QueryTracks(const QString &search,
     if (!album_filter.isEmpty()) {
         bind_text(guard.stmt, bind_idx++, album_filter);
     }
-    if (!genre_filter.isEmpty()) {
-        bind_text(guard.stmt, bind_idx++, genre_filter);
+    if (!genre_filter.isEmpty() && !unknown_genre) {
+        bind_text(guard.stmt, bind_idx++, genre_filter.trimmed());
     }
 
     while (sqlite3_step(guard.stmt) == SQLITE_ROW) {
@@ -344,10 +383,245 @@ std::vector<TrackRecord> LibraryDatabase::QueryTracks(const QString &search,
         rec.replay_gain_db = sqlite3_column_double(guard.stmt, 15);
         rec.replay_gain_peak = sqlite3_column_double(guard.stmt, 16);
         rec.cover_art_path = m_string_pool.Intern(col_text(guard.stmt, 17));
+        rec.play_count = sqlite3_column_int(guard.stmt, 18);
+        rec.last_played_at = sqlite3_column_int64(guard.stmt, 19);
         out.push_back(std::move(rec));
     }
 
     return out;
+}
+
+std::vector<TrackRecord> LibraryDatabase::QueryRecentlyPlayed(const QString &search, int limit) {
+    std::scoped_lock lock(m_mutex);
+    std::vector<TrackRecord> out;
+    if (!m_db) {
+        return out;
+    }
+    const QString fts = build_fts_query(search);
+    QString sql = QStringLiteral(
+        "SELECT t.id, t.path, t.mtime, t.title, t.artist, t.album_artist, t.album, t.genre, "
+        "t.track_number, t.year, t.duration_ms, t.bitrate_kbps, t.sample_rate_hz, t.bit_depth, "
+        "t.codec, t.replay_gain_db, t.replay_gain_peak, t.cover_art_path, t.play_count, t.last_played_at "
+        "FROM tracks t ");
+    if (!fts.isEmpty()) {
+        sql += QStringLiteral("JOIN tracks_fts f ON f.rowid = t.id WHERE tracks_fts MATCH ? AND t.last_played_at > 0 ");
+    } else {
+        sql += QStringLiteral("WHERE t.last_played_at > 0 ");
+    }
+    sql += QStringLiteral("ORDER BY t.last_played_at DESC LIMIT ?;");
+
+    StmtGuard guard;
+    const QByteArray sql_utf8 = sql.toUtf8();
+    if (sqlite3_prepare_v2(m_db, sql_utf8.constData(), -1, &guard.stmt, nullptr) != SQLITE_OK) {
+        return out;
+    }
+    int idx = 1;
+    if (!fts.isEmpty()) {
+        bind_text(guard.stmt, idx++, fts);
+    }
+    sqlite3_bind_int(guard.stmt, idx, std::max(1, limit));
+
+    while (sqlite3_step(guard.stmt) == SQLITE_ROW) {
+        TrackRecord rec;
+        rec.id = sqlite3_column_int64(guard.stmt, 0);
+        rec.path = col_text(guard.stmt, 1);
+        rec.mtime = sqlite3_column_int64(guard.stmt, 2);
+        rec.title = col_text(guard.stmt, 3);
+        rec.artist = m_string_pool.Intern(col_text(guard.stmt, 4));
+        rec.album_artist = m_string_pool.Intern(col_text(guard.stmt, 5));
+        rec.album = m_string_pool.Intern(col_text(guard.stmt, 6));
+        rec.genre = m_string_pool.Intern(col_text(guard.stmt, 7));
+        rec.track_number = sqlite3_column_int(guard.stmt, 8);
+        rec.year = sqlite3_column_int(guard.stmt, 9);
+        rec.duration_ms = sqlite3_column_int64(guard.stmt, 10);
+        rec.bitrate_kbps = sqlite3_column_int(guard.stmt, 11);
+        rec.sample_rate_hz = sqlite3_column_int(guard.stmt, 12);
+        rec.bit_depth = sqlite3_column_int(guard.stmt, 13);
+        rec.codec = m_string_pool.Intern(col_text(guard.stmt, 14));
+        rec.replay_gain_db = sqlite3_column_double(guard.stmt, 15);
+        rec.replay_gain_peak = sqlite3_column_double(guard.stmt, 16);
+        rec.cover_art_path = m_string_pool.Intern(col_text(guard.stmt, 17));
+        rec.play_count = sqlite3_column_int(guard.stmt, 18);
+        rec.last_played_at = sqlite3_column_int64(guard.stmt, 19);
+        out.push_back(std::move(rec));
+    }
+    return out;
+}
+
+std::vector<TrackRecord> LibraryDatabase::QueryFrequentlyPlayed(const QString &search, int limit) {
+    std::scoped_lock lock(m_mutex);
+    std::vector<TrackRecord> out;
+    if (!m_db) {
+        return out;
+    }
+    const QString fts = build_fts_query(search);
+    QString sql = QStringLiteral(
+        "SELECT t.id, t.path, t.mtime, t.title, t.artist, t.album_artist, t.album, t.genre, "
+        "t.track_number, t.year, t.duration_ms, t.bitrate_kbps, t.sample_rate_hz, t.bit_depth, "
+        "t.codec, t.replay_gain_db, t.replay_gain_peak, t.cover_art_path, t.play_count, t.last_played_at "
+        "FROM tracks t ");
+    if (!fts.isEmpty()) {
+        sql += QStringLiteral("JOIN tracks_fts f ON f.rowid = t.id WHERE tracks_fts MATCH ? AND t.play_count > 0 ");
+    } else {
+        sql += QStringLiteral("WHERE t.play_count > 0 ");
+    }
+    sql += QStringLiteral("ORDER BY t.play_count DESC, t.last_played_at DESC LIMIT ?;");
+
+    StmtGuard guard;
+    const QByteArray sql_utf8 = sql.toUtf8();
+    if (sqlite3_prepare_v2(m_db, sql_utf8.constData(), -1, &guard.stmt, nullptr) != SQLITE_OK) {
+        return out;
+    }
+    int idx = 1;
+    if (!fts.isEmpty()) {
+        bind_text(guard.stmt, idx++, fts);
+    }
+    sqlite3_bind_int(guard.stmt, idx, std::max(1, limit));
+
+    while (sqlite3_step(guard.stmt) == SQLITE_ROW) {
+        TrackRecord rec;
+        rec.id = sqlite3_column_int64(guard.stmt, 0);
+        rec.path = col_text(guard.stmt, 1);
+        rec.mtime = sqlite3_column_int64(guard.stmt, 2);
+        rec.title = col_text(guard.stmt, 3);
+        rec.artist = m_string_pool.Intern(col_text(guard.stmt, 4));
+        rec.album_artist = m_string_pool.Intern(col_text(guard.stmt, 5));
+        rec.album = m_string_pool.Intern(col_text(guard.stmt, 6));
+        rec.genre = m_string_pool.Intern(col_text(guard.stmt, 7));
+        rec.track_number = sqlite3_column_int(guard.stmt, 8);
+        rec.year = sqlite3_column_int(guard.stmt, 9);
+        rec.duration_ms = sqlite3_column_int64(guard.stmt, 10);
+        rec.bitrate_kbps = sqlite3_column_int(guard.stmt, 11);
+        rec.sample_rate_hz = sqlite3_column_int(guard.stmt, 12);
+        rec.bit_depth = sqlite3_column_int(guard.stmt, 13);
+        rec.codec = m_string_pool.Intern(col_text(guard.stmt, 14));
+        rec.replay_gain_db = sqlite3_column_double(guard.stmt, 15);
+        rec.replay_gain_peak = sqlite3_column_double(guard.stmt, 16);
+        rec.cover_art_path = m_string_pool.Intern(col_text(guard.stmt, 17));
+        rec.play_count = sqlite3_column_int(guard.stmt, 18);
+        rec.last_played_at = sqlite3_column_int64(guard.stmt, 19);
+        out.push_back(std::move(rec));
+    }
+    return out;
+}
+
+std::vector<GenreSummary> LibraryDatabase::QueryGenres() {
+    std::scoped_lock lock(m_mutex);
+    std::vector<GenreSummary> out;
+    if (!m_db) {
+        return out;
+    }
+    // Case-insensitive merge (MIN picks capitalized ASCII form e.g. 'Genre' over 'genre');
+    // untagged tracks grouped under 'Unknown' at the end.
+    static constexpr const char *SQL = R"SQL(
+        SELECT
+            CASE WHEN TRIM(genre) = '' OR LOWER(TRIM(genre)) = 'unknown'
+                 THEN 'Unknown'
+                 ELSE MIN(TRIM(genre))
+            END AS display_name,
+            COUNT(*) AS cnt,
+            CASE WHEN TRIM(genre) = '' OR LOWER(TRIM(genre)) = 'unknown' THEN 1 ELSE 0 END AS is_unknown
+        FROM tracks
+        GROUP BY LOWER(CASE WHEN TRIM(genre) = '' THEN 'unknown' ELSE TRIM(genre) END)
+        ORDER BY is_unknown ASC, display_name COLLATE NOCASE ASC;
+    )SQL";
+
+    StmtGuard guard;
+    if (sqlite3_prepare_v2(m_db, SQL, -1, &guard.stmt, nullptr) != SQLITE_OK) {
+        return out;
+    }
+    while (sqlite3_step(guard.stmt) == SQLITE_ROW) {
+        out.push_back(GenreSummary {
+            .name = m_string_pool.Intern(col_text(guard.stmt, 0)),
+            .track_count = sqlite3_column_int(guard.stmt, 1),
+        });
+    }
+    return out;
+}
+
+std::vector<RadioStationRecord> LibraryDatabase::QueryRadioStations() {
+    std::scoped_lock lock(m_mutex);
+    std::vector<RadioStationRecord> out;
+    if (!m_db) {
+        return out;
+    }
+    StmtGuard guard;
+    static constexpr const char *SQL =
+        "SELECT id, name, url, genre, country, logo_url FROM radio_stations ORDER BY name COLLATE NOCASE;";
+    if (sqlite3_prepare_v2(m_db, SQL, -1, &guard.stmt, nullptr) != SQLITE_OK) {
+        return out;
+    }
+    while (sqlite3_step(guard.stmt) == SQLITE_ROW) {
+        out.push_back(RadioStationRecord {
+            .id = sqlite3_column_int64(guard.stmt, 0),
+            .name = col_text(guard.stmt, 1),
+            .url = col_text(guard.stmt, 2),
+            .genre = col_text(guard.stmt, 3),
+            .country = col_text(guard.stmt, 4),
+            .logo_url = col_text(guard.stmt, 5),
+        });
+    }
+    return out;
+}
+
+bool LibraryDatabase::UpsertRadioStation(const RadioStationRecord &station) {
+    std::scoped_lock lock(m_mutex);
+    if (!m_db || station.name.trimmed().isEmpty() || station.url.trimmed().isEmpty()) {
+        return false;
+    }
+    static constexpr const char *SQL = R"SQL(
+        INSERT INTO radio_stations(name, url, genre, country, logo_url, created_at)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+        ON CONFLICT(url) DO UPDATE SET
+            name=excluded.name,
+            genre=excluded.genre,
+            country=excluded.country,
+            logo_url=excluded.logo_url;
+    )SQL";
+    StmtGuard guard;
+    if (sqlite3_prepare_v2(m_db, SQL, -1, &guard.stmt, nullptr) != SQLITE_OK) {
+        return false;
+    }
+    bind_text(guard.stmt, 1, station.name.trimmed());
+    bind_text(guard.stmt, 2, station.url.trimmed());
+    bind_text(guard.stmt, 3, station.genre.trimmed());
+    bind_text(guard.stmt, 4, station.country.trimmed());
+    bind_text(guard.stmt, 5, station.logo_url.trimmed());
+    sqlite3_bind_int64(guard.stmt, 6, QDateTime::currentSecsSinceEpoch());
+    return sqlite3_step(guard.stmt) == SQLITE_DONE;
+}
+
+bool LibraryDatabase::UpdateRadioStation(const RadioStationRecord &station) {
+    std::scoped_lock lock(m_mutex);
+    if (!m_db || station.id <= 0 || station.name.trimmed().isEmpty() || station.url.trimmed().isEmpty()) {
+        return false;
+    }
+    static constexpr const char *SQL =
+        "UPDATE radio_stations SET name=?1, url=?2, genre=?3, country=?4, logo_url=?5 WHERE id=?6;";
+    StmtGuard guard;
+    if (sqlite3_prepare_v2(m_db, SQL, -1, &guard.stmt, nullptr) != SQLITE_OK) {
+        return false;
+    }
+    bind_text(guard.stmt, 1, station.name.trimmed());
+    bind_text(guard.stmt, 2, station.url.trimmed());
+    bind_text(guard.stmt, 3, station.genre.trimmed());
+    bind_text(guard.stmt, 4, station.country.trimmed());
+    bind_text(guard.stmt, 5, station.logo_url.trimmed());
+    sqlite3_bind_int64(guard.stmt, 6, station.id);
+    return sqlite3_step(guard.stmt) == SQLITE_DONE;
+}
+
+bool LibraryDatabase::DeleteRadioStation(std::int64_t id) {
+    std::scoped_lock lock(m_mutex);
+    if (!m_db || id <= 0) {
+        return false;
+    }
+    StmtGuard guard;
+    if (sqlite3_prepare_v2(m_db, "DELETE FROM radio_stations WHERE id=?1;", -1, &guard.stmt, nullptr) != SQLITE_OK) {
+        return false;
+    }
+    sqlite3_bind_int64(guard.stmt, 1, id);
+    return sqlite3_step(guard.stmt) == SQLITE_DONE;
 }
 
 std::vector<AlbumSummary> LibraryDatabase::QueryAlbums(const QString &search,
@@ -461,7 +735,9 @@ int LibraryDatabase::AlbumCount() {
         return 0;
     }
     StmtGuard guard;
-    if (sqlite3_prepare_v2(m_db, "SELECT COUNT(DISTINCT album) FROM tracks WHERE album != '';", -1, &guard.stmt, nullptr) == SQLITE_OK
+    static constexpr const char *SQL =
+        "SELECT COUNT(DISTINCT COALESCE(NULLIF(TRIM(album), ''), 'Unknown Album')) FROM tracks;";
+    if (sqlite3_prepare_v2(m_db, SQL, -1, &guard.stmt, nullptr) == SQLITE_OK
         && sqlite3_step(guard.stmt) == SQLITE_ROW) {
         return sqlite3_column_int(guard.stmt, 0);
     }
@@ -474,7 +750,9 @@ int LibraryDatabase::ArtistCount() {
         return 0;
     }
     StmtGuard guard;
-    if (sqlite3_prepare_v2(m_db, "SELECT COUNT(DISTINCT artist) FROM tracks WHERE artist != '';", -1, &guard.stmt, nullptr) == SQLITE_OK
+    static constexpr const char *SQL =
+        "SELECT COUNT(DISTINCT COALESCE(NULLIF(TRIM(artist), ''), 'Unknown Artist')) FROM tracks;";
+    if (sqlite3_prepare_v2(m_db, SQL, -1, &guard.stmt, nullptr) == SQLITE_OK
         && sqlite3_step(guard.stmt) == SQLITE_ROW) {
         return sqlite3_column_int(guard.stmt, 0);
     }

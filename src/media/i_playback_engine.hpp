@@ -120,6 +120,7 @@ Q_SIGNALS:
     void playbackRateChanged(double rate);
     void metadataChanged();
     void tracksChanged();
+    void audioDevicesChanged();
     void mediaEnded();
     void seeked(std::int64_t position_ms);
     void errorOccurred(const QString &message);

@@ -32,23 +32,38 @@ QQC2.ApplicationWindow {
     }
 
     function openSettings() {
-        settingsDialog.open()
+        settingsLoader.active = true
+        if (settingsLoader.item) {
+            settingsLoader.item.open()
+        }
     }
 
     function openEqualizer() {
-        equalizerPopup.open()
+        equalizerLoader.active = true
+        if (equalizerLoader.item) {
+            equalizerLoader.item.open()
+        }
     }
 
     function openAudioDevices() {
-        audioDevicePopup.open()
+        audioDeviceLoader.active = true
+        if (audioDeviceLoader.item) {
+            audioDeviceLoader.item.open()
+        }
     }
 
     function openAbout() {
-        aboutDialog.open()
+        aboutLoader.active = true
+        if (aboutLoader.item) {
+            aboutLoader.item.open()
+        }
     }
 
     function openShortcuts() {
-        shortcutsDialog.open()
+        shortcutsLoader.active = true
+        if (shortcutsLoader.item) {
+            shortcutsLoader.item.open()
+        }
     }
 
     function openStreamDialog() {
@@ -150,10 +165,10 @@ QQC2.ApplicationWindow {
         title: "Open Audio, Video, or Playlist"
         fileMode: Dialogs.FileDialog.OpenFiles
         nameFilters: [
-            "All Media (*.flac *.mp3 *.opus *.ogg *.m4a *.aac *.wav *.wv *.mkv *.mp4 *.webm *.mov *.avi *.m3u *.m3u8 *.pls)",
-            "Audio Files (*.flac *.mp3 *.opus *.ogg *.m4a *.aac *.wav *.wv *.ape *.alac)",
-            "Video Files (*.mkv *.mp4 *.webm *.mov *.avi *.m4v *.ts *.ogv)",
-            "Playlists (*.m3u *.m3u8 *.pls)",
+            "All Media (*.flac *.mp3 *.opus *.ogg *.oga *.m4a *.aac *.wav *.wv *.ape *.alac *.aiff *.aif *.wma *.mka *.dsf *.mkv *.mp4 *.m4v *.webm *.mov *.avi *.mpg *.mpeg *.ts *.m2ts *.ogv *.wmv *.flv *.3gp *.vob *.m3u *.m3u8 *.pls *.xspf)",
+            "Audio Files (*.flac *.mp3 *.opus *.ogg *.oga *.m4a *.aac *.wav *.wv *.ape *.alac *.aiff *.aif *.wma *.mka *.dsf)",
+            "Video Files (*.mkv *.mp4 *.m4v *.webm *.mov *.avi *.mpg *.mpeg *.ts *.m2ts *.ogv *.wmv *.flv *.3gp *.vob)",
+            "Playlists (*.m3u *.m3u8 *.pls *.xspf)",
             "All Files (*)"
         ]
         onAccepted: Dobar.openUrls(selectedFiles)
@@ -167,12 +182,12 @@ QQC2.ApplicationWindow {
         onAccepted: Dobar.saveQueueToM3u8(selectedFile)
     }
 
-    // Shared MDL Dialogs / Popups
-    SettingsDialog { id: settingsDialog }
-    EqualizerPopup { id: equalizerPopup }
-    AudioDevicePopup { id: audioDevicePopup }
-    AboutDialog { id: aboutDialog }
-    ShortcutsDialog { id: shortcutsDialog }
+    // Lazy-loaded MDL Dialogs / Popups (0 RAM/VRAM until first opened)
+    Loader { id: settingsLoader; active: false; source: "components/SettingsDialog.qml"; onLoaded: item.open() }
+    Loader { id: equalizerLoader; active: false; source: "components/EqualizerPopup.qml"; onLoaded: item.open() }
+    Loader { id: audioDeviceLoader; active: false; source: "components/AudioDevicePopup.qml"; onLoaded: item.open() }
+    Loader { id: aboutLoader; active: false; source: "components/AboutDialog.qml"; onLoaded: item.open() }
+    Loader { id: shortcutsLoader; active: false; source: "components/ShortcutsDialog.qml"; onLoaded: item.open() }
     ErrorDialog { id: errorDialog }
 
     // Open Network Stream URL Dialog (Ctrl+U)
@@ -253,14 +268,20 @@ QQC2.ApplicationWindow {
         }
     }
 
-    // Floating Compact Mini-Player Window
-    MiniPlayerWindow {
-        visible: Dobar.miniPlayerOpen
-        onRestoreMainRequested: {
-            Dobar.miniPlayerOpen = false
-            appWindow.show()
-            appWindow.raise()
-            appWindow.requestActivate()
+    // Lazy-loaded Floating Compact Mini-Player Window (0 RAM/VRAM when closed)
+    Loader {
+        id: miniPlayerLoader
+        active: Dobar.miniPlayerOpen
+        sourceComponent: Component {
+            MiniPlayerWindow {
+                visible: true
+                onRestoreMainRequested: {
+                    Dobar.miniPlayerOpen = false
+                    appWindow.show()
+                    appWindow.raise()
+                    appWindow.requestActivate()
+                }
+            }
         }
     }
 

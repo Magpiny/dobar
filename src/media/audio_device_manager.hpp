@@ -11,7 +11,11 @@
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "dobar_config.hpp"
+
+#if !DOBAR_HAS_MPV
 #include <QMediaDevices>
+#endif
 #include <QObject>
 #include <QStringList>
 #include <QVariantList>
@@ -33,6 +37,7 @@ public:
     [[nodiscard]] QVariantList Devices() const { return m_devices; }
     [[nodiscard]] QString CurrentDeviceId() const { return m_current_device_id; }
     void SetCurrentDeviceId(const QString &device_id);
+    void RefreshDevices();
 
     [[nodiscard]] static QStringList EqPresetNames();
     [[nodiscard]] static std::array<double, 10> PresetBands(const QString &preset_name);
@@ -43,9 +48,9 @@ Q_SIGNALS:
     void currentDeviceIdChanged(const QString &device_id);
 
 private:
-    void RefreshDevices();
-
+#if !DOBAR_HAS_MPV
     QMediaDevices m_media_devices;
+#endif
     QVariantList m_devices;
     QString m_current_device_id {QStringLiteral("auto")};
 };

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Dobar macOS Dock Icon">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="46%" r="58%">
+      <stop offset="0%" stop-color="#1D183B" />
+      <stop offset="55%" stop-color="#0F1424" />
+      <stop offset="100%" stop-color="#0B0F19" />
+    </radialGradient>
+    <linearGradient id="dRimGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2DE2E6" />
+      <stop offset="50%" stop-color="#D946EF" />
+      <stop offset="100%" stop-color="#FF7B54" />
+    </linearGradient>
+    <linearGradient id="dShellGrad" x1="15%" y1="10%" x2="90%" y2="90%">
+      <stop offset="0%" stop-color="#2DE2E6" stop-opacity="0.34" />
+      <stop offset="50%" stop-color="#D946EF" stop-opacity="0.40" />
+      <stop offset="100%" stop-color="#FF7B54" stop-opacity="0.54" />
+    </linearGradient>
+    <linearGradient id="playGrad" x1="0%" y1="15%" x2="100%" y2="85%">
+      <stop offset="0%" stop-color="#D946EF" />
+      <stop offset="55%" stop-color="#FF7B54" />
+      <stop offset="100%" stop-color="#FFD166" />
+    </linearGradient>
+    <filter id="dockShadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.45" />
+    </filter>
+  </defs>
+  <!-- Apple HIG 80% safe-area squircle (410x410 centered inside 512x512 canvas) -->
+  <g transform="translate(51, 51) scale(0.80)" filter="url(#dockShadow)">
+    <rect x="0" y="0" width="512" height="512" rx="116" fill="url(#bgGlow)" stroke="url(#dRimGrad)" stroke-width="10" />
+    <!-- Neon glass D body -->
+    <path d="M128 112 H256 C356 112 416 174 416 256 C416 338 356 400 256 400 H128 Z"
+          fill="url(#dShellGrad)" stroke="url(#dRimGrad)" stroke-width="26" stroke-linejoin="round" />
+    <!-- Subtle audio waveform left accent -->
+    <path d="M74 256 H108 L124 222 L144 290 L162 238 L178 256 H196"
+          fill="none" stroke="#2DE2E6" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+    <!-- Play triangle -->
+    <polygon points="222,190 338,256 222,322" fill="url(#playGrad)" />
+  </g>
+</svg>

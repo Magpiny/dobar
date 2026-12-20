@@ -112,6 +112,7 @@ private:
     bool m_core_idle {true};
     bool m_eof_reached {false};
     bool m_video_enabled {true};
+    bool m_subtitles_enabled {true};
     bool m_render_ctx_ready {false};
     bool m_subtitle_notice_emitted {false};
     int m_stream_retry_count {0};

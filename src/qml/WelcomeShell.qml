@@ -112,7 +112,9 @@ Rectangle {
                     }
                     Text {
                         text: Dobar.totalTracks > 0
-                              ? (Dobar.totalTracks + " tracks · " + Dobar.totalAlbums + " albums · " + Dobar.totalArtists + " artists")
+                              ? (Dobar.totalTracks + (Dobar.totalTracks === 1 ? " track" : " tracks")
+                                 + " · " + Dobar.totalAlbums + (Dobar.totalAlbums === 1 ? " album" : " albums")
+                                 + " · " + Dobar.totalArtists + (Dobar.totalArtists === 1 ? " artist" : " artists"))
                               : "Albums, Artists, Tracks, progressive Lyrics & 10-band EQ"
                         font.pixelSize: 12
                         color: MdlTheme.textMuted

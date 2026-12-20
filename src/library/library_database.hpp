@@ -44,6 +44,22 @@ struct TrackRecord {
     double replay_gain_db {0.0};
     double replay_gain_peak {1.0};
     QString cover_art_path;
+    int play_count {0};
+    std::int64_t last_played_at {0};
+};
+
+struct GenreSummary {
+    QString name;
+    int track_count {0};
+};
+
+struct RadioStationRecord {
+    std::int64_t id {0};
+    QString name;
+    QString url;
+    QString genre;
+    QString country;
+    QString logo_url;
 };
 
 struct AlbumSummary {
@@ -80,14 +96,22 @@ public:
     [[nodiscard]] QHash<QString, std::int64_t> LoadPathMtimes();
     bool UpsertTrack(const TrackRecord &track);
     bool RemoveTrackByPath(const QString &path);
+    bool RecordPlay(const QString &path);
 
     [[nodiscard]] std::vector<TrackRecord> QueryTracks(const QString &search = {},
                                                        const QString &artist_filter = {},
                                                        const QString &album_filter = {},
                                                        const QString &genre_filter = {});
+    [[nodiscard]] std::vector<TrackRecord> QueryRecentlyPlayed(const QString &search = {}, int limit = 100);
+    [[nodiscard]] std::vector<TrackRecord> QueryFrequentlyPlayed(const QString &search = {}, int limit = 100);
+    [[nodiscard]] std::vector<GenreSummary> QueryGenres();
     [[nodiscard]] std::vector<AlbumSummary> QueryAlbums(const QString &search = {},
                                                         const QString &artist_filter = {});
     [[nodiscard]] std::vector<ArtistSummary> QueryArtists(const QString &search = {});
+    [[nodiscard]] std::vector<RadioStationRecord> QueryRadioStations();
+    bool UpsertRadioStation(const RadioStationRecord &station);
+    bool UpdateRadioStation(const RadioStationRecord &station);
+    bool DeleteRadioStation(std::int64_t id);
     [[nodiscard]] int TrackCount();
     [[nodiscard]] int AlbumCount();
     [[nodiscard]] int ArtistCount();

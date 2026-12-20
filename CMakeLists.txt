@@ -10,7 +10,7 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(Dobar
-    VERSION 1.0.0
+    VERSION 1.1.0
     DESCRIPTION "Lightweight cross-platform Music Library & Video Player"
     HOMEPAGE_URL "https://github.com/Magpiny/dobar"
     LANGUAGES CXX
@@ -27,36 +27,13 @@ set(CMAKE_AUTORCC ON)
 include(GNUInstallDirs)
 include(CTest)
 include(FeatureSummary)
+include(CheckIPOSupported)
 
 option(DOBAR_ENABLE_MPV "Enable libmpv primary playback engine when available" ON)
 option(DOBAR_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
-# Qt6 (100% pure Qt6 — zero KDE Frameworks, zero Qt6::Widgets)
-set(QT_MIN_VERSION "6.8.0")
-set(DOBAR_QT_COMPONENTS
-    Core
-    Gui
-    Network
-    OpenGL
-    Qml
-    Quick
-    QuickControls2
-    Multimedia
-    Sql
-)
-
-if(UNIX AND NOT APPLE)
-    list(APPEND DOBAR_QT_COMPONENTS DBus)
-endif()
-
-if(BUILD_TESTING)
-    list(APPEND DOBAR_QT_COMPONENTS Test)
-endif()
-
-find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS ${DOBAR_QT_COMPONENTS})
-qt_standard_project_setup(REQUIRES ${QT_MIN_VERSION})
-
-# Core native libraries (SQLite3, TagLib, optional libmpv)
+# Core native libraries (SQLite3, TagLib, optional libmpv) — detect libmpv BEFORE Qt6 so
+# we avoid linking Qt6::Multimedia (and bundling a duplicate FFmpeg) when libmpv is active.
 find_package(PkgConfig QUIET)
 find_package(SQLite3 QUIET)
 if(NOT SQLite3_FOUND)
@@ -135,11 +112,38 @@ if(MPV_FOUND)
     if(NOT _mpv_final_lib)
         get_target_property(_mpv_final_lib PkgConfig::MPV INTERFACE_LINK_LIBRARIES)
     endif()
-    message(STATUS "Dobar: libmpv ${MPV_VERSION} found (inc: ${_mpv_final_inc}, lib: ${_mpv_final_lib}) — enabling LibMpvEngine primary backend")
+    message(STATUS "Dobar: libmpv ${MPV_VERSION} found (inc: ${_mpv_final_inc}, lib: ${_mpv_final_lib}) — enabling LibMpvEngine primary backend (zero QtMultimedia overhead)")
 else()
     set(DOBAR_HAS_MPV 0)
     message(STATUS "Dobar: libmpv not found — using QtMultimediaEngine backend")
 endif()
+
+# Qt6 (100% pure Qt6 — zero KDE Frameworks, zero Qt6::Widgets, zero unused Qt6::Sql)
+set(QT_MIN_VERSION "6.8.0")
+set(DOBAR_QT_COMPONENTS
+    Core
+    Gui
+    Network
+    OpenGL
+    Qml
+    Quick
+    QuickControls2
+)
+
+if(NOT DOBAR_HAS_MPV)
+    list(APPEND DOBAR_QT_COMPONENTS Multimedia)
+endif()
+
+if(UNIX AND NOT APPLE)
+    list(APPEND DOBAR_QT_COMPONENTS DBus)
+endif()
+
+if(BUILD_TESTING)
+    list(APPEND DOBAR_QT_COMPONENTS Test)
+endif()
+
+find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS ${DOBAR_QT_COMPONENTS})
+qt_standard_project_setup(REQUIRES ${QT_MIN_VERSION})
 
 set(MPV_DLL_PATH "" CACHE FILEPATH "Optional path to libmpv-2.dll to bundle on Windows")
 if(WIN32 AND MPV_DLL_PATH AND EXISTS "${MPV_DLL_PATH}")
@@ -166,9 +170,25 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     if(DOBAR_ENABLE_SANITIZERS)
         target_compile_options(dobar_compiler_flags INTERFACE -fsanitize=address,undefined -fno-omit-frame-pointer)
         target_link_options(dobar_compiler_flags INTERFACE -fsanitize=address,undefined)
+    elseif(CMAKE_BUILD_TYPE STREQUAL "Release")
+        target_compile_options(dobar_compiler_flags INTERFACE -ffunction-sections -fdata-sections)
+        if(APPLE)
+            target_link_options(dobar_compiler_flags INTERFACE -Wl,-dead_strip)
+        else()
+            target_link_options(dobar_compiler_flags INTERFACE -Wl,--gc-sections)
+        endif()
     endif()
 elseif(MSVC)
     target_compile_options(dobar_compiler_flags INTERFACE /W4 /permissive- /Zc:__cplusplus)
+    target_link_options(dobar_compiler_flags INTERFACE $<$<CONFIG:Release>:/OPT:REF /OPT:ICF>)
+endif()
+
+# Enable LTO in Release builds for smaller, faster native binaries
+if(CMAKE_BUILD_TYPE STREQUAL "Release" AND NOT DOBAR_ENABLE_SANITIZERS)
+    check_ipo_supported(RESULT _ipo_supported OUTPUT _ipo_err)
+    if(_ipo_supported)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+    endif()
 endif()
 
 configure_file(config.h.in "${CMAKE_CURRENT_BINARY_DIR}/dobar_config.hpp" @ONLY)
@@ -200,6 +220,7 @@ if(WIN32)
     set(CPACK_PACKAGE_EXECUTABLES "dobar" "Dobar")
 
     set(CPACK_NSIS_DISPLAY_NAME "Dobar Multimedia Player")
+    set(CPACK_NSIS_COMPRESSOR "/SOLID lzma")
     set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
     set(CPACK_NSIS_INSTALLED_ICON_NAME "bin\\\\dobar.exe")
     set(CPACK_NSIS_CREATE_ICONS_EXTRA

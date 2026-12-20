@@ -22,6 +22,9 @@
 #elif defined(Q_OS_WIN)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#elif defined(Q_OS_DARWIN)
+#include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/pwr_mgt/IOPMLib.h>
 #endif
 
 namespace dobar::platform {
@@ -66,6 +69,36 @@ void SleepInhibitor::SetInhibited(bool inhibited, const QString &reason) {
         SetThreadExecutionState(ES_CONTINUOUS);
     }
     m_inhibited = inhibited;
+    return;
+#elif defined(Q_OS_DARWIN)
+    if (inhibited) {
+        const QByteArray utf8 = reason.toUtf8();
+        CFStringRef cf_reason = CFStringCreateWithBytes(
+            kCFAllocatorDefault,
+            reinterpret_cast<const UInt8 *>(utf8.constData()),
+            utf8.size(),
+            kCFStringEncodingUTF8,
+            false);
+        IOPMAssertionID assertion_id = 0;
+        const IOReturn ret = IOPMAssertionCreateWithName(
+            kIOPMAssertionTypePreventUserIdleDisplaySleep,
+            kIOPMAssertionLevelOn,
+            cf_reason ? cf_reason : CFSTR("Playing video in Dobar"),
+            &assertion_id);
+        if (cf_reason) {
+            CFRelease(cf_reason);
+        }
+        if (ret == kIOReturnSuccess) {
+            m_cookie = static_cast<std::uint32_t>(assertion_id);
+            m_inhibited = true;
+        }
+    } else {
+        if (m_cookie != 0) {
+            IOPMAssertionRelease(static_cast<IOPMAssertionID>(m_cookie));
+            m_cookie = 0;
+        }
+        m_inhibited = false;
+    }
     return;
 #else
     Q_UNUSED(reason)

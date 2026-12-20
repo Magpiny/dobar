@@ -22,8 +22,6 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
-#include <QMediaFormat>
-#include <QMimeType>
 #include <QStringList>
 #include <QVariantMap>
 
@@ -54,18 +52,26 @@ void send_properties_changed(const char *interface_name, const QVariantMap &chan
 }
 
 [[nodiscard]] QStringList cached_supported_mime_types() {
-    static const QStringList mimes = [] {
-        QStringList result;
-        QMediaFormat fmt;
-        const auto formats = fmt.supportedFileFormats(QMediaFormat::Decode);
-        for (const auto file_fmt : formats) {
-            const QMimeType mt = QMediaFormat(file_fmt).mimeType();
-            if (mt.isValid() && !result.contains(mt.name())) {
-                result.append(mt.name());
-            }
-        }
-        return result;
-    }();
+    static const QStringList mimes {
+        QStringLiteral("audio/flac"),
+        QStringLiteral("audio/mpeg"),
+        QStringLiteral("audio/mp4"),
+        QStringLiteral("audio/ogg"),
+        QStringLiteral("audio/opus"),
+        QStringLiteral("audio/wav"),
+        QStringLiteral("audio/aac"),
+        QStringLiteral("audio/x-wavpack"),
+        QStringLiteral("audio/x-ape"),
+        QStringLiteral("audio/x-mpegurl"),
+        QStringLiteral("video/mp4"),
+        QStringLiteral("video/x-matroska"),
+        QStringLiteral("video/webm"),
+        QStringLiteral("video/quicktime"),
+        QStringLiteral("video/x-msvideo"),
+        QStringLiteral("video/mpeg"),
+        QStringLiteral("video/ogg"),
+        QStringLiteral("application/vnd.apple.mpegurl"),
+    };
     return mimes;
 }
 

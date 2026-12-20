@@ -316,6 +316,80 @@ private Q_SLOTS:
         QCOMPARE(xspf_items[0].cover_art_url, QStringLiteral("https://radio.example.com/jazz.png"));
         QCOMPARE(xspf_items[0].kind, dobar::core::MediaKind::AUDIO);
     }
+
+    void test_elisa_sidebar_history_genres_and_radio() {
+        using namespace dobar::library;
+
+        LibraryDatabase db;
+        QVERIFY(db.Open(QStringLiteral(":memory:")).has_value());
+
+        TrackRecord a;
+        a.path = QStringLiteral("/music/a.flac");
+        a.title = QStringLiteral("Luo Groove");
+        a.artist = QStringLiteral("Artist 1");
+        a.album = QStringLiteral("Album 1");
+        a.genre = QStringLiteral("genre");
+        QVERIFY(db.UpsertTrack(a));
+
+        TrackRecord b;
+        b.path = QStringLiteral("/music/b.flac");
+        b.title = QStringLiteral("Reggae Roots");
+        b.artist = QStringLiteral("Artist 2");
+        b.album = QStringLiteral("Album 2");
+        b.genre = QStringLiteral("Genre");
+        QVERIFY(db.UpsertTrack(b));
+
+        TrackRecord c;
+        c.path = QStringLiteral("/music/c.flac");
+        c.title = QStringLiteral("Untagged Song");
+        c.artist = QStringLiteral("Artist 3");
+        c.album = QStringLiteral("Album 3");
+        c.genre = QStringLiteral("");
+        QVERIFY(db.UpsertTrack(c));
+
+        // Case-insensitive genre merge ("genre" + "Genre" -> 1 row of count 2; "" -> "Unknown" at end)
+        const auto genres = db.QueryGenres();
+        QCOMPARE(genres.size(), static_cast<std::size_t>(2));
+        QCOMPARE(genres[0].name, QStringLiteral("Genre"));
+        QCOMPARE(genres[0].track_count, 2);
+        QCOMPARE(genres[1].name, QStringLiteral("Unknown"));
+        QCOMPARE(genres[1].track_count, 1);
+
+        QCOMPARE(db.QueryTracks({}, {}, {}, QStringLiteral("genre")).size(), static_cast<std::size_t>(2));
+        QCOMPARE(db.QueryTracks({}, {}, {}, QStringLiteral("Unknown")).size(), static_cast<std::size_t>(1));
+
+        // Play history tracking (Recently Played + Frequently Played)
+        QVERIFY(db.RecordPlay(a.path));
+        QVERIFY(db.RecordPlay(b.path));
+        QVERIFY(db.RecordPlay(b.path));
+        const auto frequent = db.QueryFrequentlyPlayed();
+        QCOMPARE(frequent.size(), static_cast<std::size_t>(2));
+        QCOMPARE(frequent[0].path, b.path);
+        QCOMPARE(frequent[0].play_count, 2);
+        const auto recent = db.QueryRecentlyPlayed();
+        QCOMPARE(recent.size(), static_cast<std::size_t>(2));
+
+        // Saved Radio Stations CRUD
+        RadioStationRecord st {
+            .id = 0,
+            .name = QStringLiteral("Smooth Jazz FM"),
+            .url = QStringLiteral("https://radio.example.com/jazz.mp3"),
+            .genre = QStringLiteral("Jazz"),
+            .country = QStringLiteral("Kenya"),
+            .logo_url = {},
+        };
+        QVERIFY(db.UpsertRadioStation(st));
+        auto stations = db.QueryRadioStations();
+        QCOMPARE(stations.size(), static_cast<std::size_t>(1));
+        QCOMPARE(stations[0].name, QStringLiteral("Smooth Jazz FM"));
+
+        stations[0].name = QStringLiteral("Smooth Jazz HD");
+        QVERIFY(db.UpdateRadioStation(stations[0]));
+        QCOMPARE(db.QueryRadioStations()[0].name, QStringLiteral("Smooth Jazz HD"));
+
+        QVERIFY(db.DeleteRadioStation(stations[0].id));
+        QVERIFY(db.QueryRadioStations().empty());
+    }
 };
 
 QTEST_GUILESS_MAIN(DobarTest)

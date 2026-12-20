@@ -15,18 +15,40 @@
         "--filesystem=xdg-videos:ro",
         "--filesystem=/run/media:ro",
         "--filesystem=/media:ro",
+        "--talk-name=org.freedesktop.ScreenSaver",
         "--own-name=org.mpris.MediaPlayer2.dobar",
         "--own-name=org.mpris.MediaPlayer2.dobar.*"
     ],
     "modules": [
         {
+            "name": "utfcpp",
+            "buildsystem": "cmake-ninja",
+            "config-opts": [
+                "-DCMAKE_BUILD_TYPE=Release",
+                "-DUTF8_TESTS=OFF",
+                "-DUTF8_SAMPLES=OFF"
+            ],
+            "cleanup": [
+                "/include",
+                "/lib/cmake",
+                "/share"
+            ],
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://github.com/nemtrif/utfcpp/archive/refs/tags/v4.0.6.tar.gz",
+                    "sha256": "6920a6a5d6a04b9a89b2a89af7132f8acefd46e0c2a7b190350539e9213816c0"
+                }
+            ]
+        },
+        {
             "name": "taglib",
             "buildsystem": "cmake-ninja",
             "config-opts": [
                 "-DCMAKE_BUILD_TYPE=Release",
-                "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
                 "-DBUILD_SHARED_LIBS=ON",
-                "-DBUILD_TESTING=OFF"
+                "-DBUILD_TESTING=OFF",
+                "-DWITH_ZLIB=ON"
             ],
             "cleanup": [
                 "/bin",
@@ -38,8 +60,42 @@
             "sources": [
                 {
                     "type": "archive",
-                    "url": "https://github.com/taglib/taglib/releases/download/v1.13.1/taglib-1.13.1.tar.gz",
-                    "sha256": "c8da2b10f1bfec2cd7dbfcd33f4a2338db0765d851a50583d410bacf055cfd0b"
+                    "url": "https://github.com/taglib/taglib/releases/download/v2.0.2/taglib-2.0.2.tar.gz",
+                    "sha256": "0de288d7fe34ba133199fd8512f19cc1100196826eafcb67a33b224ec3a59737"
+                }
+            ]
+        },
+        {
+            "name": "mpv",
+            "buildsystem": "meson",
+            "config-opts": [
+                "-Dlibmpv=true",
+                "-Dcplayer=false",
+                "-Dmanpage-build=disabled",
+                "-Dlua=disabled",
+                "-Djavascript=disabled",
+                "-Ddvdnav=disabled",
+                "-Dcdda=disabled",
+                "-Dtests=false",
+                "-Dwayland=enabled",
+                "-Dx11=enabled",
+                "-Degl=enabled",
+                "-Dgl=enabled",
+                "-Dvaapi=enabled",
+                "-Dpipewire=enabled",
+                "-Dpulse=enabled"
+            ],
+            "cleanup": [
+                "/include",
+                "/lib/pkgconfig",
+                "/share/doc",
+                "*.a"
+            ],
+            "sources": [
+                {
+                    "type": "archive",
+                    "url": "https://github.com/mpv-player/mpv/archive/refs/tags/v0.40.0.tar.gz",
+                    "sha256": "10a0f4654f62140a6dd4d380dcf0bbdbdcf6e697556863dc499c296182f081a3"
                 }
             ]
         },
@@ -49,7 +105,7 @@
             "config-opts": [
                 "-DCMAKE_BUILD_TYPE=Release",
                 "-DBUILD_TESTING=OFF",
-                "-DDOBAR_ENABLE_MPV=OFF"
+                "-DDOBAR_ENABLE_MPV=ON"
             ],
             "sources": [
                 {
