@@ -25,6 +25,8 @@ add_library(dobar_core STATIC
     media/mpv_engine.cpp
     media/mpv_video_item.hpp
     media/mpv_video_item.cpp
+    media/mpv_sw_video_item.hpp
+    media/mpv_sw_video_item.cpp
     media/play_queue_model.hpp
     media/play_queue_model.cpp
     media/playlist_io.hpp

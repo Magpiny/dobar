@@ -7,7 +7,7 @@
 **A fast, free, open-source cross-platform Music Library, Video & IPTV Player for Linux, Windows, and macOS.**
 
 [![CI](https://github.com/Magpiny/dobar/actions/workflows/ci.yml/badge.svg)](https://github.com/Magpiny/dobar/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/Version-1.1.3-2DE2E6.svg)](https://github.com/Magpiny/dobar/releases)
+[![Version](https://img.shields.io/badge/Version-1.1.4-2DE2E6.svg)](https://github.com/Magpiny/dobar/releases)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-2DE2E6.svg)](LICENSE)
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-D946EF.svg)](#tech-stack--acknowledgments)
 [![Qt 6](https://img.shields.io/badge/UI-Qt%206-FF7B54.svg)](#tech-stack--acknowledgments)
@@ -53,8 +53,25 @@
 
 ## Get & Install
 
-Download prebuilt releases for **Linux** (AppImage, Arch/CachyOS `.pkg.tar.zst` & `PKGBUILD`), **Windows** (Portable `.zip`, `.exe` installer, `.msi`), and **macOS** (`.dmg`) from [GitHub Releases](https://github.com/Magpiny/dobar/releases), or build from source:
+Download prebuilt releases from [GitHub Releases](https://github.com/Magpiny/dobar/releases):
+- **Ubuntu / Debian / Mint:** `.deb` packages (`ubuntu26.04` native ~1.2 MB for Ubuntu 25.10/26.04+ & Debian 13+, or `ubuntu24.04` self-contained for Ubuntu 24.04 LTS / Mint 22 / Debian 12) — install with:
+  ```bash
+  sudo apt install ./dobar-*-ubuntu26.04-amd64.deb
+  ```
+- **Linux (Universal & Arch):** `.AppImage`, `.flatpak`, and Arch/CachyOS `.pkg.tar.zst` + `PKGBUILD`
+- **Windows (x64 & ARM64):** Portable `.zip`, `.exe` installer, and `.msi` (automatically falls back to CPU rendering on GPU-less machines & VMs)
+- **macOS (Apple Silicon):** `.dmg`
 
+### Build from Source
+
+On **Ubuntu 25.10/26.04+ / Debian 13+**, install build dependencies first:
+```bash
+sudo apt install build-essential cmake ninja-build pkg-config \
+  qt6-base-dev qt6-declarative-dev libsqlite3-dev libtag1-dev libmpv-dev \
+  libgl1-mesa-dev libxkbcommon-dev libdbus-1-dev
+```
+
+Then clone, build, and install:
 ```bash
 git clone https://github.com/Magpiny/dobar.git
 cd dobar
@@ -63,7 +80,7 @@ cmake --build --preset release -j$(nproc)
 cmake --install build-release --prefix ~/.local
 ```
 
-Run from your application launcher or terminal:
+Run from your application launcher or terminal (`dobar --software-render` forces CPU fallback on headless/VM setups):
 
 ```bash
 dobar

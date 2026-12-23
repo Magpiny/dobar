@@ -10,7 +10,7 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(Dobar
-    VERSION 1.1.3
+    VERSION 1.1.4
     DESCRIPTION "Lightweight cross-platform Music Library & Video Player"
     HOMEPAGE_URL "https://github.com/Magpiny/dobar"
     LANGUAGES CXX
@@ -36,8 +36,8 @@ option(DOBAR_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSan
 # we avoid linking Qt6::Multimedia (and bundling a duplicate FFmpeg) when libmpv is active.
 find_package(PkgConfig QUIET)
 find_package(SQLite3 QUIET)
-if(NOT SQLite3_FOUND)
-    find_package(unofficial-sqlite3 CONFIG REQUIRED)
+if(NOT SQLite3_FOUND AND WIN32)
+    find_package(unofficial-sqlite3 CONFIG QUIET)
 endif()
 
 if(TARGET SQLite3::SQLite3)
@@ -47,11 +47,26 @@ elseif(TARGET SQLite::SQLite3)
 elseif(TARGET unofficial::sqlite3::sqlite3)
     set(DOBAR_SQLITE3_TARGET unofficial::sqlite3::sqlite3)
 else()
-    message(FATAL_ERROR "SQLite3 was found, but no supported CMake target was exported.")
+    message(FATAL_ERROR
+        "SQLite3 development library not found.\n"
+        "Install build dependencies for your OS:\n"
+        "  Ubuntu/Debian: sudo apt install cmake ninja-build pkg-config libsqlite3-dev libtag-dev libmpv-dev qt6-base-dev qt6-declarative-dev libgl1-mesa-dev\n"
+        "  Arch/CachyOS:  sudo pacman -S cmake ninja pkgconf sqlite taglib mpv qt6-base qt6-declarative\n"
+        "  Fedora:        sudo dnf install cmake ninja-build pkgconf-pkg-config sqlite-devel taglib-devel mpv-libs-devel qt6-qtbase-devel qt6-qtdeclarative-devel\n"
+        "  macOS:         brew install cmake ninja pkg-config taglib mpv qt@6"
+    )
 endif()
 
 if(PkgConfig_FOUND)
-    pkg_check_modules(TAGLIB REQUIRED IMPORTED_TARGET taglib)
+    pkg_check_modules(TAGLIB QUIET IMPORTED_TARGET taglib)
+    if(NOT TAGLIB_FOUND)
+        message(FATAL_ERROR
+            "TagLib development library not found.\n"
+            "  Ubuntu/Debian: sudo apt install libtag-dev  (or libtag1-dev on Ubuntu 24.04)\n"
+            "  Arch/CachyOS:  sudo pacman -S taglib\n"
+            "  Fedora:        sudo dnf install taglib-devel"
+        )
+    endif()
     if(DOBAR_ENABLE_MPV AND NOT (MPV_INCLUDE_DIR AND MPV_LIBRARY))
         pkg_check_modules(MPV QUIET IMPORTED_TARGET GLOBAL mpv)
     endif()

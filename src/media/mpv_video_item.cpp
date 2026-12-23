@@ -188,6 +188,10 @@ void MpvVideoItem::SetSharedMpvEngine(MpvEngine *engine) {
     s_shared_mpv_engine = engine;
 }
 
+MpvEngine *MpvVideoItem::SharedMpvEngine() {
+    return s_shared_mpv_engine.data();
+}
+
 void MpvVideoItem::SetSharedMpvHandle(mpv_handle *handle) {
     s_shared_mpv_handle = handle;
 }

@@ -82,17 +82,27 @@ Rectangle {
         }
     }
 
-    // Zero-copy Hardware Video Output (libmpv primary when available, QtMultimedia RHI fallback)
+    // Video Output: zero-copy Hardware OpenGL libmpv (primary), CPU software libmpv fallback
+    // on GPU-less/VM hosts, or QtMultimedia RHI fallback when built without libmpv
     Loader {
         id: videoSurfaceLoader
         anchors.fill: parent
-        sourceComponent: Dobar.usingMpv ? mpvComponent : undefined
+        sourceComponent: Dobar.usingMpv
+            ? (Dobar.useSoftwareVideo ? mpvSwComponent : mpvComponent)
+            : undefined
         source: Dobar.usingMpv ? "" : "QtVideoSurface.qml"
     }
 
     Component {
         id: mpvComponent
         MpvVideoItem {
+            anchors.fill: parent
+        }
+    }
+
+    Component {
+        id: mpvSwComponent
+        MpvSwVideoItem {
             anchors.fill: parent
         }
     }

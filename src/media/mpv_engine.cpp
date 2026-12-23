@@ -176,7 +176,25 @@ MpvEngine::~MpvEngine() {
 }
 
 QString MpvEngine::EngineName() const {
-    return QStringLiteral("libmpv (Zero-Copy HW)");
+    return m_software_decode_only
+        ? QStringLiteral("libmpv (CPU Software Fallback)")
+        : QStringLiteral("libmpv (Zero-Copy HW)");
+}
+
+void MpvEngine::SetSoftwareDecodeOnly(bool sw_only) {
+    m_software_decode_only = sw_only;
+    if (!m_mpv) {
+        return;
+    }
+    if (sw_only) {
+        mpv_set_property_string(m_mpv, "hwdec", "no");
+    } else {
+#if defined(Q_OS_UNIX) && !defined(Q_OS_DARWIN)
+        mpv_set_property_string(m_mpv, "hwdec", "vaapi,auto-safe");
+#else
+        mpv_set_property_string(m_mpv, "hwdec", "auto-safe");
+#endif
+    }
 }
 
 void MpvEngine::NotifyRenderContextReady() {

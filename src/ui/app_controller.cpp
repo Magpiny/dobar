@@ -295,6 +295,15 @@ QString AppController::AppVersion() const {
     return QString(core::APP_VERSION);
 }
 
+void AppController::SetUseSoftwareVideo(bool sw_video) {
+    m_use_software_video = sw_video;
+#if DOBAR_HAS_MPV
+    if (auto *mpv = dynamic_cast<media::MpvEngine *>(m_engine.get())) {
+        mpv->SetSoftwareDecodeOnly(sw_video);
+    }
+#endif
+}
+
 void AppController::SetSubtitlesEnabled(bool enabled) {
     if (m_subtitles_enabled == enabled) {
         return;

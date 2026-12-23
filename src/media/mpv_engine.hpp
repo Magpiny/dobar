@@ -37,6 +37,7 @@ public:
 
     Q_INVOKABLE void NotifyRenderContextReady();
     Q_INVOKABLE void NotifyRenderContextDestroyed();
+    void SetSoftwareDecodeOnly(bool sw_only);
 
     [[nodiscard]] QString EngineName() const override;
     [[nodiscard]] bool SupportsNativeMpvRender() const override { return true; }
@@ -114,6 +115,7 @@ private:
     bool m_video_enabled {true};
     bool m_subtitles_enabled {true};
     bool m_render_ctx_ready {false};
+    bool m_software_decode_only {false};
     bool m_subtitle_notice_emitted {false};
     int m_stream_retry_count {0};
     std::int64_t m_resume_position_ms {0};

@@ -61,6 +61,7 @@ class AppController : public QObject {
     Q_PROPERTY(QString shellMode READ ShellMode NOTIFY shellModeChanged)
     Q_PROPERTY(bool trayAvailable READ TrayAvailable CONSTANT)
     Q_PROPERTY(bool usingMpv READ UsingMpv CONSTANT)
+    Q_PROPERTY(bool useSoftwareVideo READ UseSoftwareVideo CONSTANT)
     Q_PROPERTY(QString appVersion READ AppVersion CONSTANT)
     Q_PROPERTY(QString engineName READ EngineName CONSTANT)
     Q_PROPERTY(bool miniPlayerOpen READ MiniPlayerOpen WRITE SetMiniPlayerOpen NOTIFY miniPlayerOpenChanged)
@@ -134,6 +135,8 @@ public:
     [[nodiscard]] QString ShellMode() const { return m_shell_mode; }
     [[nodiscard]] bool TrayAvailable() const { return m_tray && m_tray->IsAvailable(); }
     [[nodiscard]] bool UsingMpv() const { return m_engine && m_engine->SupportsNativeMpvRender(); }
+    [[nodiscard]] bool UseSoftwareVideo() const { return m_use_software_video; }
+    void SetUseSoftwareVideo(bool sw_video);
     [[nodiscard]] QString AppVersion() const;
     [[nodiscard]] QString EngineName() const { return m_engine ? m_engine->EngineName() : QString {}; }
     [[nodiscard]] bool MiniPlayerOpen() const { return m_mini_player_open; }
@@ -351,6 +354,7 @@ private:
     int m_total_albums {0};
     int m_total_artists {0};
     bool m_mini_player_open {false};
+    bool m_use_software_video {false};
     bool m_quitting {false};
     bool m_subtitles_enabled {true};
     bool m_fetching_playlist {false};

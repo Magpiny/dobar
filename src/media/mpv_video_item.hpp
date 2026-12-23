@@ -36,6 +36,7 @@ public:
 
 #if DOBAR_HAS_MPV
     static void SetSharedMpvEngine(MpvEngine *engine);
+    [[nodiscard]] static MpvEngine *SharedMpvEngine();
     static void SetSharedMpvHandle(mpv_handle *handle);
     [[nodiscard]] static mpv_handle *SharedMpvHandle();
 #endif

@@ -12,14 +12,19 @@
 #include "core/app_info.hpp"
 #include "core/media_url_validator.hpp"
 #include "dobar_config.hpp"
+#include "media/mpv_sw_video_item.hpp"
 #include "media/mpv_video_item.hpp"
 #include "ui/app_controller.hpp"
 
+#include <QCommandLineOption>
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFont>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QOffscreenSurface>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
@@ -28,16 +33,46 @@
 #include <clocale>
 #include <cstdlib>
 
+namespace {
+
+[[nodiscard]] bool probe_hardware_opengl() {
+    QOffscreenSurface surface;
+    surface.create();
+    if (!surface.isValid()) {
+        return false;
+    }
+    QOpenGLContext ctx;
+    if (!ctx.create()) {
+        return false;
+    }
+    if (!ctx.makeCurrent(&surface)) {
+        return false;
+    }
+    const QSurfaceFormat fmt = ctx.format();
+    bool ok = (fmt.majorVersion() >= 2);
+    if (ok) {
+        if (auto *funcs = ctx.functions()) {
+            const auto *renderer_ptr = reinterpret_cast<const char *>(funcs->glGetString(GL_RENDERER));
+            if (renderer_ptr != nullptr) {
+                const QString renderer = QString::fromLatin1(renderer_ptr);
+                // Windows' stock "GDI Generic" stub is OpenGL 1.1 and cannot drive Qt Quick / mpv OpenGL
+                if (renderer.contains(QStringLiteral("GDI Generic"), Qt::CaseInsensitive)) {
+                    ok = false;
+                }
+            }
+        }
+    }
+    ctx.doneCurrent();
+    return ok;
+}
+
+} // namespace
+
 int main(int argc, char **argv) {
     // Prefer Qt6 FFmpeg media backend when QtMultimedia fallback is used
     if (qEnvironmentVariableIsEmpty("QT_MEDIA_BACKEND")) {
         qputenv("QT_MEDIA_BACKEND", "ffmpeg");
     }
-
-#if DOBAR_HAS_MPV
-    // QQuickFramebufferObject requires OpenGL graphics API for mpv_render_context
-    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
-#endif
 
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
@@ -57,14 +92,47 @@ int main(int argc, char **argv) {
     parser.setApplicationDescription(QStringLiteral("Dobar — Lightweight Cross-Platform Music Library & Video Player"));
     parser.addHelpOption();
     parser.addVersionOption();
+    QCommandLineOption software_render_opt(
+        QStringLiteral("software-render"),
+        QStringLiteral("Force CPU software rendering fallback (for GPU-less machines or VMs)."));
+    parser.addOption(software_render_opt);
     parser.addPositionalArgument(QStringLiteral("urls"),
                                  QStringLiteral("Audio, video, folder, or playlist files/URLs to play."),
                                  QStringLiteral("[urls...]"));
     parser.process(app);
 
+    const bool force_sw = parser.isSet(software_render_opt)
+                          || qEnvironmentVariableIntValue("DOBAR_SOFTWARE_RENDER") != 0;
+    bool use_software_video = force_sw;
+
+#if DOBAR_HAS_MPV
+    if (!force_sw && probe_hardware_opengl()) {
+        // Hardware OpenGL 2.1+ available: use zero-copy QQuickFramebufferObject + mpv OpenGL
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+        use_software_video = false;
+    } else {
+        // No usable hardware OpenGL (e.g. WinBoat / VM / headless): fall back cleanly to CPU video
+        // On Windows, leave default Direct3D 11 so Qt automatically uses built-in D3D11 WARP.
+        // On Linux/macOS, switch Qt Quick scene graph to its built-in Software rasterizer.
+        use_software_video = true;
+#ifndef Q_OS_WIN
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+#endif
+        qInfo("Dobar: Using CPU software video fallback (no hardware OpenGL >= 2.1 detected or --software-render set)");
+    }
+#else
+    if (force_sw) {
+#ifndef Q_OS_WIN
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+#endif
+    }
+#endif
+
     qmlRegisterType<dobar::media::MpvVideoItem>("org.magpiny.dobar", 1, 0, "MpvVideoItem");
+    qmlRegisterType<dobar::media::MpvSwVideoItem>("org.magpiny.dobar", 1, 0, "MpvSwVideoItem");
 
     dobar::ui::AppController controller;
+    controller.SetUseSoftwareVideo(use_software_video);
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("Dobar"), &controller);
